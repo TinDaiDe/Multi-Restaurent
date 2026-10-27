@@ -1,0 +1,18 @@
+version: '3.8'
+
+services:
+  postgres-gis:
+    image: postgis/postgis:15-3.3
+    container_name: project_postgres_gis
+    restart: always
+    environment:
+      POSTGRES_USER: dev_user
+      POSTGRES_PASSWORD: dev_password
+      POSTGRES_DB: restaurent_db 
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
