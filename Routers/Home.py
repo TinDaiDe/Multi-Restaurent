@@ -8,6 +8,6 @@ template = Jinja2Templates(directory = "public/templates")
 async def home(request: Request):
     return template.TemplateResponse(
         request = request,
-        name = "index.html",
+        name = "index.html", # Nhớ đổi
         context = {}
     )
