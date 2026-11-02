@@ -1,0 +1,71 @@
+{% extends "layouts/restaurant_layout.html" %}
+{% block title %}Lịch sử đơn & Doanh thu — Restaurant Portal{% endblock %}
+{% block content %}
+{# FR-12: Xem lịch sử đơn hàng và doanh thu của nhà hàng #}
+<div class="mb-6">
+    <div class="eyebrow">Quản lý Nhà hàng • FR-12 (Restaurant Reporting)</div>
+    <h1 class="text-2xl font-extrabold text-[#243b30] mt-1">Báo cáo Doanh thu & Lịch sử đơn hàng</h1>
+    <p class="text-xs text-[#819087]">Tổng hợp doanh thu ròng sau khi trừ chiết khấu nền tảng và thống kê hiệu suất phục vụ.</p>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
+        <div class="text-xs text-[#819087]">Doanh thu hôm nay</div>
+        <div class="text-2xl font-extrabold text-[#146345] mt-1">4.850.000đ</div>
+        <div class="text-[11px] text-emerald-700 mt-1">▲ +14.2% so với hôm qua</div>
+    </div>
+    <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
+        <div class="text-xs text-[#819087]">Số đơn hoàn tất</div>
+        <div class="text-2xl font-extrabold text-[#243b30] mt-1">42 đơn</div>
+        <div class="text-[11px] text-[#819087] mt-1">Tỷ lệ nhận đơn: 97.6%</div>
+    </div>
+    <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
+        <div class="text-xs text-[#819087]">Chiết khấu sàn (15%)</div>
+        <div class="text-2xl font-extrabold text-[#b48a28] mt-1">727.500đ</div>
+        <div class="text-[11px] text-[#819087] mt-1">Theo cấu hình FR-22</div>
+    </div>
+    <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
+        <div class="text-xs text-[#819087]">Thực nhận dự kiến</div>
+        <div class="text-2xl font-extrabold text-[#243b30] mt-1">4.122.500đ</div>
+        <div class="text-[11px] text-[#146345] mt-1">Đã đối soát PaymentTransaction</div>
+    </div>
+</div>
+
+<div class="rounded-2xl border border-[#e3e8df] bg-white overflow-hidden">
+    <div class="p-4 border-b border-[#e3e8df] flex justify-between items-center">
+        <h2 class="text-sm font-bold text-[#243b30] m-0">Lịch sử đơn hàng hoàn tất gần đây</h2>
+        <span class="text-xs text-[#819087]">Hiển thị 3 đơn mới nhất</span>
+    </div>
+    <table class="w-full text-left border-collapse text-xs">
+        <thead>
+            <tr class="bg-[#f7f8f5] border-b border-[#e3e8df] text-[#73907a]">
+                <th class="p-3.5">Mã đơn</th>
+                <th class="p-3.5">Thời gian</th>
+                <th class="p-3.5">Chi tiết món</th>
+                <th class="p-3.5">Tài xế giao</th>
+                <th class="p-3.5">Tổng tiền món</th>
+                <th class="p-3.5">Trạng thái</th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-[#edf0e9]">
+            <tr>
+                <td class="p-3.5 font-bold">#ORD-2026-085</td>
+                <td class="p-3.5">11:20 • 29/10/2026</td>
+                <td class="p-3.5">2x Cơm gà nướng mật ong</td>
+                <td class="p-3.5">Lê Hoàng Nam</td>
+                <td class="p-3.5 font-bold text-[#b48a28]">118.000đ</td>
+                <td class="p-3.5"><span class="bg-emerald-50 text-[#146345] font-bold px-2 py-0.5 rounded">DELIVERED</span></td>
+            </tr>
+            <tr>
+                <td class="p-3.5 font-bold">#ORD-2026-082</td>
+                <td class="p-3.5">10:45 • 29/10/2026</td>
+                <td class="p-3.5">1x Cơm cá hồi áp chảo, 1x Trà đào</td>
+                <td class="p-3.5">Phạm Quốc Bảo</td>
+                <td class="p-3.5 font-bold text-[#b48a28]">124.000đ</td>
+                <td class="p-3.5"><span class="bg-emerald-50 text-[#146345] font-bold px-2 py-0.5 rounded">DELIVERED</span></td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+

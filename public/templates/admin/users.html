@@ -1,0 +1,74 @@
+{% extends "layouts/admin_layout.html" %}
+{% block title %}Quản lý tài khoản & RBAC — System Admin Portal{% endblock %}
+{% block content %}
+{# UC-16, FR-19, FR-20, NFR-11: Quản lý tài khoản, phân quyền RBAC và duyệt/khóa nhà hàng, tài xế #}
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+    <div>
+        <div class="eyebrow">Quản trị viên hệ thống • UC-16 • FR-19 & FR-20 • NFR-11 (RBAC)</div>
+        <h1 class="text-2xl font-extrabold text-[#243b30] mt-1">Quản lý Tài khoản, Phân quyền RBAC & Kiểm duyệt đối tác</h1>
+        <p class="text-xs text-[#819087]">Kiểm soát 4 vai trò: CUSTOMER, RESTAURANT_MANAGER, DRIVER, ADMIN và phê duyệt hồ sơ đối tác mới.</p>
+    </div>
+    <div class="flex gap-2 text-xs">
+        <span class="bg-amber-50 border border-amber-200 text-amber-900 font-bold px-3.5 py-2 rounded-xl">⏳ 3 Hồ sơ đối tác chờ duyệt</span>
+    </div>
+</div>
+
+<div class="rounded-2xl border border-[#e3e8df] bg-white overflow-hidden">
+    <table class="w-full text-left border-collapse text-xs">
+        <thead>
+            <tr class="bg-[#f7f8f5] border-b border-[#e3e8df] text-[#73907a] uppercase tracking-wider">
+                <th class="p-4">Mã User</th>
+                <th class="p-4">Họ tên / Tên đơn vị</th>
+                <th class="p-4">Email / SĐT</th>
+                <th class="p-4">Vai trò RBAC (NFR-11)</th>
+                <th class="p-4">Trạng thái (FR-20)</th>
+                <th class="p-4 text-right">Thao tác quản trị</th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-[#edf0e9]">
+            <tr>
+                <td class="p-4 font-bold">USR-2048</td>
+                <td class="p-4 font-bold text-[#243b30]">Bếp Nhà — Cơm Ngon Mỗi Ngày</td>
+                <td class="p-4 text-[#819087]">partner@bepnha.vn • 02838229911</td>
+                <td class="p-4"><span class="bg-emerald-50 text-[#146345] font-bold px-2.5 py-1 rounded">RESTAURANT_MANAGER</span></td>
+                <td class="p-4"><span class="text-[#146345] font-bold">● ACTIVE</span></td>
+                <td class="p-4 text-right">
+                    <button type="button" onclick="document.getElementById('modal_user_role')?.showModal()" class="text-[#146345] font-semibold bg-transparent border-0">Phân quyền / Khóa</button>
+                </td>
+            </tr>
+            <tr>
+                <td class="p-4 font-bold">USR-2091</td>
+                <td class="p-4 font-bold text-[#243b30]">Phở Thìn Bờ Hồ (Đăng ký mới)</td>
+                <td class="p-4 text-[#819087]">contact@phothin.vn • 0909888777</td>
+                <td class="p-4"><span class="bg-emerald-50 text-[#146345] font-bold px-2.5 py-1 rounded">RESTAURANT_MANAGER</span></td>
+                <td class="p-4"><span class="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded">⏳ PENDING APPROVAL</span></td>
+                <td class="p-4 text-right space-x-2">
+                    <button type="button" onclick="document.getElementById('modal_user_role')?.showModal()" class="bg-[#146345] text-white font-semibold px-3 py-1.5 rounded-lg border-0">Duyệt quán</button>
+                </td>
+            </tr>
+            <tr>
+                <td class="p-4 font-bold">USR-3104</td>
+                <td class="p-4 font-bold text-[#243b30]">Lê Hoàng Nam (59-G2 482.19)</td>
+                <td class="p-4 text-[#819087]">nam.driver@labep.vn • 0912345678</td>
+                <td class="p-4"><span class="bg-[#143e31] text-[#f4c654] font-bold px-2.5 py-1 rounded">DRIVER</span></td>
+                <td class="p-4"><span class="text-[#146345] font-bold">● ACTIVE</span></td>
+                <td class="p-4 text-right">
+                    <button type="button" onclick="document.getElementById('modal_user_role')?.showModal()" class="text-[#146345] font-semibold bg-transparent border-0">Phân quyền / Khóa</button>
+                </td>
+            </tr>
+            <tr>
+                <td class="p-4 font-bold">USR-1012</td>
+                <td class="p-4 font-bold text-[#243b30]">Nguyễn Minh Anh</td>
+                <td class="p-4 text-[#819087]">minhanh@student.tdtu.edu.vn</td>
+                <td class="p-4"><span class="bg-gray-100 text-[#243b30] font-bold px-2.5 py-1 rounded">CUSTOMER</span></td>
+                <td class="p-4"><span class="text-[#146345] font-bold">● ACTIVE</span></td>
+                <td class="p-4 text-right">
+                    <button type="button" onclick="document.getElementById('modal_user_role')?.showModal()" class="text-[#146345] font-semibold bg-transparent border-0">Chi tiết</button>
+                </td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+{% block modals %}{% include "modals/admin/modal_user_role.html" %}{% endblock %}
+

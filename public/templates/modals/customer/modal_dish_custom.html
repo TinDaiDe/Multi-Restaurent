@@ -1,0 +1,67 @@
+{# UC-02, FR-02: Chọn kích cỡ, thành phần bổ sung (topping), số lượng và ghi chú chế biến #}
+<dialog id="modal_dish_custom" class="rounded-2xl border border-[#e3e8df] p-6 max-w-lg w-full shadow-2xl backdrop:bg-black/40">
+    <div class="flex items-center justify-between mb-4">
+        <div>
+            <div class="eyebrow">UC-02 • FR-02 (Meal Customization)</div>
+            <h2 class="text-xl font-bold text-[#243b30]">Tùy biến món ăn</h2>
+        </div>
+        <form method="dialog">
+            <button class="h-8 w-8 rounded-full bg-[#f0f4ed] text-[#243b30] font-bold">×</button>
+        </form>
+    </div>
+    <div class="space-y-4 text-sm">
+        <div class="flex gap-3 items-center bg-[#f7f8f5] p-3 rounded-xl border border-[#e3e8df]">
+            <img src="https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=200&q=80" alt="Cơm gà nướng mật ong" class="h-16 w-16 rounded-lg object-cover">
+            <div>
+                <h3 class="font-bold text-[#243b30]">Cơm gà nướng mật ong</h3>
+                <p class="text-xs text-[#819087]">Bếp Nhà • Giá gốc: <b class="text-[#b48a28]">59.000đ</b></p>
+            </div>
+        </div>
+        <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-[#73907a] mb-2">1. Chọn khẩu phần (Bắt buộc)</label>
+            <div class="grid grid-cols-2 gap-2.5">
+                <label class="flex items-center justify-between border border-[#146345] bg-[#f0f6ec] p-3 rounded-xl cursor-pointer text-xs font-semibold">
+                    <span><input type="radio" name="size" checked class="accent-[#146345] mr-1.5"> Cỡ Vừa (Tiêu chuẩn)</span>
+                    <span>+0đ</span>
+                </label>
+                <label class="flex items-center justify-between border border-[#e1e7df] p-3 rounded-xl cursor-pointer text-xs">
+                    <span><input type="radio" name="size" class="accent-[#146345] mr-1.5"> Cỡ Lớn (Thêm gà)</span>
+                    <span class="font-semibold text-[#b48a28]">+15.000đ</span>
+                </label>
+            </div>
+        </div>
+        <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-[#73907a] mb-2">2. Món thêm / Topping (Tùy chọn)</label>
+            <div class="space-y-2 text-xs">
+                <label class="flex items-center justify-between border border-[#e1e7df] p-2.5 rounded-xl cursor-pointer">
+                    <span><input type="checkbox" checked class="accent-[#146345] mr-2"> Trứng ốp la lòng đào</span>
+                    <span class="font-semibold">+10.000đ</span>
+                </label>
+                <label class="flex items-center justify-between border border-[#e1e7df] p-2.5 rounded-xl cursor-pointer">
+                    <span><input type="checkbox" class="accent-[#146345] mr-2"> Canh rong biển thịt bằm</span>
+                    <span class="font-semibold">+12.000đ</span>
+                </label>
+                <label class="flex items-center justify-between border border-[#e1e7df] p-2.5 rounded-xl cursor-pointer">
+                    <span><input type="checkbox" class="accent-[#146345] mr-2"> Thêm sốt mật ong đặc biệt</span>
+                    <span class="font-semibold">+5.000đ</span>
+                </label>
+            </div>
+        </div>
+        <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-[#73907a] mb-1.5">3. Ghi chú cho nhà bếp</label>
+            <input type="text" placeholder="Ví dụ: Ít hành, để riêng nước sốt..." class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5 text-xs">
+        </div>
+        <div class="flex items-center justify-between pt-2 border-t border-[#e3e8df]">
+            <div class="text-xs">
+                <span class="text-[#819087] block">Tạm tính món</span>
+                <b class="text-lg text-[#b48a28]">69.000đ</b>
+            </div>
+            <div class="flex gap-2">
+                <form method="dialog">
+                    <button class="rounded-xl border border-[#e1e7df] px-4 py-2.5 text-xs font-semibold">Đóng</button>
+                </form>
+                <button type="button" onclick="document.getElementById('modal_dish_custom').close()" class="rounded-xl bg-[#146345] px-5 py-2.5 text-xs font-semibold text-white">＋ Thêm vào giỏ hàng</button>
+            </div>
+        </div>
+    </div>
+</dialog>

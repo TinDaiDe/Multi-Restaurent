@@ -1,0 +1,67 @@
+{% extends "layouts/admin_layout.html" %}
+{% block title %}Thống kê toàn sàn — System Admin Portal{% endblock %}
+{% block content %}
+{# UC-19, FR-23: Xem báo cáo và thống kê toàn hệ thống #}
+<div class="mb-6">
+    <div class="eyebrow">Quản trị viên hệ thống • UC-19 • FR-23 • NFR-01 → NFR-09</div>
+    <h1 class="text-2xl font-extrabold text-[#243b30] mt-1">Báo cáo & Thống kê vận hành toàn sàn (Platform Overview)</h1>
+    <p class="text-xs text-[#819087]">Giám sát lưu lượng giao dịch, doanh thu toàn sàn (GMV), chỉ số SLA điều phối và độ sẵn sàng hệ thống.</p>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
+        <div class="text-xs text-[#819087]">Tổng GMV hôm nay</div>
+        <div class="text-2xl font-extrabold text-[#146345] mt-1">128.450.000đ</div>
+        <div class="text-[11px] text-emerald-700 mt-1">▲ +18.4% • 842 đơn thành công</div>
+    </div>
+    <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
+        <div class="text-xs text-[#819087]">Doanh thu hoa hồng sàn</div>
+        <div class="text-2xl font-extrabold text-[#b48a28] mt-1">19.267.500đ</div>
+        <div class="text-[11px] text-[#819087] mt-1">Chiết khấu chuẩn 15% (FR-22)</div>
+    </div>
+    <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
+        <div class="text-xs text-[#819087]">Thời gian Matching TB (NFR-06)</div>
+        <div class="text-2xl font-extrabold text-[#243b30] mt-1">0.42 giây</div>
+        <div class="text-[11px] text-[#146345] mt-1">Đạt chuẩn SLA ≤ 1.0 giây (99.2%)</div>
+    </div>
+    <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
+        <div class="text-xs text-[#819087]">Đơn cần can thiệp (FR-21)</div>
+        <div class="text-2xl font-extrabold text-amber-600 mt-1">2 đơn</div>
+        <div class="text-[11px] text-amber-800 mt-1"><a href="/admin/orders-monitor" class="text-amber-800 font-bold">Xem & xử lý ngay →</a></div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <section class="lg:col-span-2 rounded-2xl border border-[#e3e8df] bg-white p-6">
+        <h2 class="text-base font-bold text-[#243b30] mb-4">Phân bổ trạng thái đơn hàng theo thời gian thực</h2>
+        <div class="space-y-3 text-xs">
+            <div>
+                <div class="flex justify-between mb-1"><span>DELIVERED (Hoàn tất giao hàng)</span><b>842 đơn (89.5%)</b></div>
+                <div class="h-2.5 bg-[#edf0e9] rounded-full overflow-hidden"><div class="h-full bg-[#146345] w-[89%]"></div></div>
+            </div>
+            <div>
+                <div class="flex justify-between mb-1"><span>PREPARING / OUT_FOR_DELIVERY (Đang xử lý)</span><b>76 đơn (8.1%)</b></div>
+                <div class="h-2.5 bg-[#edf0e9] rounded-full overflow-hidden"><div class="h-full bg-[#f4c654] w-[8%]"></div></div>
+            </div>
+            <div>
+                <div class="flex justify-between mb-1"><span>WAITING_FOR_DRIVER (Đang chờ ghép tài xế)</span><b>14 đơn (1.5%)</b></div>
+                <div class="h-2.5 bg-[#edf0e9] rounded-full overflow-hidden"><div class="h-full bg-amber-500 w-[3%]"></div></div>
+            </div>
+            <div>
+                <div class="flex justify-between mb-1"><span>CANCELLED / REJECTED (Đã hủy / Từ chối)</span><b>8 đơn (0.9%)</b></div>
+                <div class="h-2.5 bg-[#edf0e9] rounded-full overflow-hidden"><div class="h-full bg-red-500 w-[2%]"></div></div>
+            </div>
+        </div>
+    </section>
+
+    <aside class="rounded-2xl border border-[#e3e8df] bg-white p-6 space-y-3 text-xs">
+        <h2 class="text-base font-bold text-[#243b30] m-0">Chỉ số Phi chức năng (NFR Metrics)</h2>
+        <div class="p-3 rounded-xl bg-[#f7f8f5] flex justify-between"><span>System Availability (NFR-01)</span><b class="text-[#146345]">99.94%</b></div>
+        <div class="p-3 rounded-xl bg-[#f7f8f5] flex justify-between"><span>Order API P95 (NFR-05)</span><b class="text-[#146345]">185 ms</b></div>
+        <div class="p-3 rounded-xl bg-[#f7f8f5] flex justify-between"><span>WebSocket Sync (NFR-08)</span><b class="text-[#146345]">0.65 s</b></div>
+        <div class="p-3 rounded-xl bg-[#f7f8f5] flex justify-between"><span>Đối tác Nhà hàng Active</span><b>48 quán</b></div>
+        <div class="p-3 rounded-xl bg-[#f7f8f5] flex justify-between"><span>Tài xế đang Online</span><b>112 tài xế</b></div>
+    </aside>
+</div>
+{% endblock %}
+

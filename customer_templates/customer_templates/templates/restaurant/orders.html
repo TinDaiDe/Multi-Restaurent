@@ -1,0 +1,120 @@
+{% extends "layouts/restaurant_layout.html" %}
+{% block title %}Điều phối đơn hàng thời gian thực — Restaurant Portal{% endblock %}
+{% block content %}
+{# UC-09, UC-10, FR-08, FR-09: Tiếp nhận đơn hàng thời gian thực & Cập nhật tiến độ chế biến #}
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+    <div>
+        <div class="eyebrow">Quản lý Nhà hàng • UC-09 & UC-10 • FR-08 & FR-09</div>
+        <h1 class="text-2xl font-extrabold text-[#243b30] mt-1">Bảng điều phối đơn hàng thời gian thực (Kitchen Kanban)</h1>
+        <p class="text-xs text-[#819087]">Đồng bộ tự động qua WebSocket (NFR-08 ≤ 2s). Xác nhận đơn để kích hoạt Dispatch Service tìm tài xế.</p>
+    </div>
+    <div class="flex items-center gap-3 text-xs">
+        <span class="bg-amber-50 border border-amber-200 text-amber-900 font-bold px-3.5 py-2 rounded-xl">🔔 2 Đơn mới chờ xác nhận</span>
+        <span class="bg-white border border-[#e3e8df] text-[#243b30] font-semibold px-3.5 py-2 rounded-xl">⏱ Thời gian chuẩn bị TB: 14 phút</span>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <!-- Cột 1: Đơn mới chờ xác nhận (Pending) -->
+    <section class="rounded-2xl bg-[#eef2eb] p-4 border border-[#dce4d6] space-y-3">
+        <div class="flex items-center justify-between px-1">
+            <h2 class="text-sm font-extrabold text-[#243b30] uppercase tracking-wider">1. Chờ xác nhận (PENDING)</h2>
+            <span class="bg-amber-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">2</span>
+        </div>
+
+        <article class="rounded-xl bg-white p-4 border-2 border-amber-400 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="font-extrabold text-sm text-[#243b30]">#ORD-2026-089</span>
+                <span class="text-[11px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded">Mới • 35 giây trước</span>
+            </div>
+            <div class="text-xs space-y-1 border-y border-[#edf0e9] py-2.5">
+                <div class="font-semibold text-[#243b30]">2x Cơm gà nướng mật ong (Cỡ Lớn)</div>
+                <div class="text-[#819087] pl-3">• Topping: Trứng ốp la (+10.000đ)</div>
+                <div class="font-semibold text-[#243b30]">1x Trà đào cam sả (Cỡ Vừa)</div>
+                <div class="text-[11px] text-amber-800 bg-amber-50 p-2 rounded-lg mt-1.5">📝 Ghi chú: Ít hành, để riêng nước sốt</div>
+            </div>
+            <div class="flex items-center justify-between text-xs">
+                <span class="text-[#819087]">Thanh toán: <b class="text-[#146345]">Đã trả VNPay</b></span>
+                <b class="price text-sm">203.000đ</b>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="document.getElementById('modal_reject_order')?.showModal()" class="rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold py-2 text-xs">
+                    ✕ Từ chối (FR-08)
+                </button>
+                <button type="button" class="rounded-xl bg-[#146345] text-white font-bold py-2 text-xs border-0">
+                    ✓ Nhận & Chế biến
+                </button>
+            </div>
+        </article>
+
+        <article class="rounded-xl bg-white p-4 border border-[#e3e8df] space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="font-extrabold text-sm text-[#243b30]">#ORD-2026-090</span>
+                <span class="text-[11px] font-semibold text-[#819087]">1 phút trước</span>
+            </div>
+            <div class="text-xs space-y-1 border-y border-[#edf0e9] py-2.5">
+                <div class="font-semibold text-[#243b30]">1x Cơm cá hồi áp chảo sốt chanh</div>
+                <div class="font-semibold text-[#243b30]">1x Canh rong biển thịt bằm</div>
+            </div>
+            <div class="flex items-center justify-between text-xs">
+                <span class="text-[#819087]">Thanh toán: <b>COD</b></span>
+                <b class="price text-sm">101.000đ</b>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="document.getElementById('modal_reject_order')?.showModal()" class="rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold py-2 text-xs">
+                    ✕ Từ chối
+                </button>
+                <button type="button" class="rounded-xl bg-[#146345] text-white font-bold py-2 text-xs border-0">
+                    ✓ Nhận & Chế biến
+                </button>
+            </div>
+        </article>
+    </section>
+
+    <!-- Cột 2: Đang chế biến (Preparing) -->
+    <section class="rounded-2xl bg-[#eef2eb] p-4 border border-[#dce4d6] space-y-3">
+        <div class="flex items-center justify-between px-1">
+            <h2 class="text-sm font-extrabold text-[#243b30] uppercase tracking-wider">2. Đang chế biến (PREPARING)</h2>
+            <span class="bg-[#146345] text-white text-xs font-bold px-2.5 py-0.5 rounded-full">1</span>
+        </div>
+
+        <article class="rounded-xl bg-white p-4 border border-[#146345] space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="font-extrabold text-sm text-[#243b30]">#ORD-2026-087</span>
+                <span class="text-[11px] font-bold text-[#146345] bg-emerald-50 px-2 py-0.5 rounded">Đang nấu • 08:15</span>
+            </div>
+            <div class="text-xs space-y-1 border-y border-[#edf0e9] py-2.5">
+                <div class="font-semibold text-[#243b30]">3x Cơm gà nướng mật ong (Cỡ Vừa)</div>
+                <div class="text-[#819087]">Tài xế được gán: <b>Lê Hoàng Nam (59-G2 482.19)</b> • Cách quán 400m</div>
+            </div>
+            <button type="button" class="w-full rounded-xl bg-[#146345] text-white font-bold py-2.5 text-xs border-0">
+                🍱 Báo món đã sẵn sàng giao (READY_FOR_PICKUP)
+            </button>
+        </article>
+    </section>
+
+    <!-- Cột 3: Sẵn sàng giao cho Tài xế (Ready for Pickup) -->
+    <section class="rounded-2xl bg-[#eef2eb] p-4 border border-[#dce4d6] space-y-3">
+        <div class="flex items-center justify-between px-1">
+            <h2 class="text-sm font-extrabold text-[#243b30] uppercase tracking-wider">3. Sẵn sàng giao (READY)</h2>
+            <span class="bg-[#143e31] text-[#f4c654] text-xs font-bold px-2.5 py-0.5 rounded-full">1</span>
+        </div>
+
+        <article class="rounded-xl bg-white p-4 border border-[#e3e8df] space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="font-extrabold text-sm text-[#243b30]">#ORD-2026-086</span>
+                <span class="text-[11px] font-bold bg-emerald-100 text-[#146345] px-2 py-0.5 rounded">Chờ tài xế lấy</span>
+            </div>
+            <div class="text-xs space-y-1 border-y border-[#edf0e9] py-2.5">
+                <div class="font-semibold text-[#243b30]">1x Cơm cá hồi áp chảo, 1x Trà đào</div>
+                <div class="text-[#819087]">Tài xế <b>Phạm Quốc Bảo</b> đã đến quán</div>
+            </div>
+            <div class="rounded-xl bg-[#f7f8f5] p-2.5 text-center text-xs text-[#146345] font-semibold">
+                ✓ Đã đóng gói niêm phong • Chờ tài xế xác nhận Picked Up
+            </div>
+        </article>
+    </section>
+</div>
+{% endblock %}
+{% block modals %}{% include "modals/restaurant/modal_reject_order.html" %}{% endblock %}
+
