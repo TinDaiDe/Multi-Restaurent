@@ -58,3 +58,20 @@ Multi-Restaurent/
    uvicorn mainsever:app --reload
    ```
    Truy cập vào trình duyệt: `http://127.0.0.1:8000`
+---
+
+## Hướng dẫn thiết lập Cơ sở dữ liệu (PostgreSQL 15 + PostGIS)
+
+Dự án sử dụng **Docker** để đồng bộ hóa môi trường cơ sở dữ liệu không gian địa lý (PostGIS) cho toàn bộ thành viên trong nhóm.
+
+### Các bước cài đặt cho thành viên mới:
+1. Đảm bảo máy tính của bạn đã cài đặt và bật ứng dụng **Docker Desktop** (hỗ trợ WSL 2 trên Windows).
+2. Tại thư mục gốc của dự án, tạo một file tên là `.env` (dựa trên cấu hình mẫu bên dưới hoặc file `.env.example`).
+3. Nội dung cấu hình file `.env`:
+   ```env
+   DB_HOST=localhost
+   DB_PORT=5432
+   DB_NAME=restaurant_db
+   DB_USER=dev_user
+   DB_PASSWORD=dev_password
+   DATABASE_URL=postgresql://dev_user:dev_password@localhost:5432/restaurant_db
