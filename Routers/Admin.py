@@ -9,7 +9,7 @@ templates = Jinja2Templates(directory="public/templates")
 async def dashboard(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="admin/reports.html",
+        name="admin/dashboard.html",
         context={},
     )
 
@@ -27,7 +27,7 @@ async def users(request: Request):
 async def orders_monitor(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="admin/order_monitor.html",
+        name="admin/orders_monitor.html",
         context={},
     )
 
@@ -45,7 +45,7 @@ async def dispatch_monitor(request: Request):
 async def billing_config(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="admin/fee_settings.html",
+        name="admin/billing-config.html",
         context={},
     )
 
@@ -54,6 +54,6 @@ async def billing_config(request: Request):
 async def audit_logs(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="modals/modal_audit_log.html",
+        name="modals/modal_audit_logs.html",
         context={},
     )

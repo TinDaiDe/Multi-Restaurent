@@ -11,57 +11,58 @@
 </div>
 
 <div class="rounded-2xl border border-[#e3e8df] bg-white overflow-hidden">
-    <table class="w-full text-left border-collapse text-xs">
-        <thead>
-            <tr class="bg-[#f7f8f5] border-b border-[#e3e8df] text-[#73907a] uppercase tracking-wider">
-                <th class="p-4">Mã đơn</th>
-                <th class="p-4">Khách hàng</th>
-                <th class="p-4">Nhà hàng</th>
-                <th class="p-4">Tài xế</th>
-                <th class="p-4">Thanh toán</th>
-                <th class="p-4">Trạng thái State Machine</th>
-                <th class="p-4 text-right">Hành động (FR-21)</th>
-            </tr>
-        </thead>
-        <tbody class="divide-y divide-[#edf0e9]">
-            <tr class="bg-amber-50/60">
-                <td class="p-4 font-extrabold text-amber-900">#ORD-2026-074</td>
-                <td class="p-4">Trần Quốc Tuấn</td>
-                <td class="p-4">Bún Bò Cô Ba</td>
-                <td class="p-4 text-red-600 font-semibold">Chưa có (Retry x3)</td>
-                <td class="p-4">145.000đ (VNPay)</td>
-                <td class="p-4"><span class="bg-amber-200 text-amber-950 font-bold px-2.5 py-1 rounded">⚠ WAITING_FOR_DRIVER</span></td>
-                <td class="p-4 text-right">
-                    <button type="button" onclick="document.getElementById('modal_order_intervene')?.showModal()" class="rounded-lg bg-[#146345] text-white font-bold px-3 py-1.5 border-0">
-                        Can thiệp đơn
-                    </button>
-                </td>
-            </tr>
-            <tr>
-                <td class="p-4 font-bold">#ORD-2026-088</td>
-                <td class="p-4">Nguyễn Minh Anh</td>
-                <td class="p-4">Bếp Nhà</td>
-                <td class="p-4">Lê Hoàng Nam</td>
-                <td class="p-4">203.000đ (VNPay)</td>
-                <td class="p-4"><span class="bg-emerald-50 text-[#146345] font-bold px-2.5 py-1 rounded">OUT_FOR_DELIVERY</span></td>
-                <td class="p-4 text-right">
-                    <button type="button" onclick="document.getElementById('modal_order_intervene')?.showModal()" class="text-[#146345] font-semibold bg-transparent border-0">Chi tiết</button>
-                </td>
-            </tr>
-            <tr>
-                <td class="p-4 font-bold">#ORD-2026-089</td>
-                <td class="p-4">Phạm Thanh Hà</td>
-                <td class="p-4">Bếp Nhà</td>
-                <td class="p-4 text-[#819087]">Đang đề xuất DSP-402</td>
-                <td class="p-4">203.000đ (VNPay)</td>
-                <td class="p-4"><span class="bg-blue-50 text-blue-800 font-bold px-2.5 py-1 rounded">PENDING_CONFIRMATION</span></td>
-                <td class="p-4 text-right">
-                    <button type="button" onclick="document.getElementById('modal_order_intervene')?.showModal()" class="text-[#146345] font-semibold bg-transparent border-0">Chi tiết</button>
-                </td>
-            </tr>
-        </tbody>
-    </table>
+    <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+            <thead>
+                <tr class="bg-[#f7f8f5] border-b border-[#e3e8df] text-[#73907a] uppercase tracking-wider whitespace-nowrap">
+                    <th class="p-4">Mã đơn</th>
+                    <th class="p-4">Khách hàng</th>
+                    <th class="p-4">Nhà hàng</th>
+                    <th class="p-4">Tài xế</th>
+                    <th class="p-4">Thanh toán</th>
+                    <th class="p-4">Trạng thái State Machine</th>
+                    <th class="p-4 text-right">Hành động (FR-21)</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-[#edf0e9]">
+                <tr class="bg-amber-50/60">
+                    <td class="p-4 font-extrabold text-amber-900 whitespace-nowrap">#ORD-2026-074</td>
+                    <td class="p-4 whitespace-nowrap">Trần Quốc Tuấn</td>
+                    <td class="p-4 whitespace-nowrap">Bún Bò Cô Ba</td>
+                    <td class="p-4 text-red-600 font-semibold whitespace-nowrap">Chưa có (Retry x3)</td>
+                    <td class="p-4 whitespace-nowrap">145.000đ (VNPay)</td>
+                    <td class="p-4 whitespace-nowrap"><span class="bg-amber-200 text-amber-950 font-bold px-2.5 py-1 rounded">⚠ WAITING_FOR_DRIVER</span></td>
+                    <td class="p-4 text-right whitespace-nowrap">
+                        <button type="button" onclick="document.getElementById('modal_order_intervene')?.showModal()" class="rounded-lg bg-[#146345] text-white font-bold px-3 py-1.5 border-0">
+                            Can thiệp đơn
+                        </button>
+                    </td>
+                </tr>
+                <tr>
+                    <td class="p-4 font-bold whitespace-nowrap">#ORD-2026-088</td>
+                    <td class="p-4 whitespace-nowrap">Nguyễn Minh Anh</td>
+                    <td class="p-4 whitespace-nowrap">Bếp Nhà</td>
+                    <td class="p-4 whitespace-nowrap">Lê Hoàng Nam</td>
+                    <td class="p-4 whitespace-nowrap">203.000đ (VNPay)</td>
+                    <td class="p-4 whitespace-nowrap"><span class="bg-emerald-50 text-[#146345] font-bold px-2.5 py-1 rounded">OUT_FOR_DELIVERY</span></td>
+                    <td class="p-4 text-right whitespace-nowrap">
+                        <button type="button" onclick="document.getElementById('modal_order_intervene')?.showModal()" class="text-[#146345] font-semibold bg-transparent border-0">Chi tiết</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td class="p-4 font-bold whitespace-nowrap">#ORD-2026-089</td>
+                    <td class="p-4 whitespace-nowrap">Phạm Thanh Hà</td>
+                    <td class="p-4 whitespace-nowrap">Bếp Nhà</td>
+                    <td class="p-4 text-[#819087] whitespace-nowrap">Đang đề xuất DSP-402</td>
+                    <td class="p-4 whitespace-nowrap">203.000đ (VNPay)</td>
+                    <td class="p-4 whitespace-nowrap"><span class="bg-blue-50 text-blue-800 font-bold px-2.5 py-1 rounded">PENDING_CONFIRMATION</span></td>
+                    <td class="p-4 text-right whitespace-nowrap">
+                        <button type="button" onclick="document.getElementById('modal_order_intervene')?.showModal()" class="text-[#146345] font-semibold bg-transparent border-0">Chi tiết</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
 </div>
 {% endblock %}
 {% block modals %}{% include "modals/admin/modal_order_intervene.html" %}{% endblock %}
-

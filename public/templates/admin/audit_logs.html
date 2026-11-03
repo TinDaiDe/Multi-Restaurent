@@ -9,52 +9,53 @@
 </div>
 
 <div class="rounded-2xl border border-[#e3e8df] bg-white overflow-hidden">
-    <table class="w-full text-left border-collapse text-xs">
-        <thead>
-            <tr class="bg-[#f7f8f5] border-b border-[#e3e8df] text-[#73907a] uppercase tracking-wider">
-                <th class="p-4">Thời gian (ISO-8601)</th>
-                <th class="p-4">Actor / User ID</th>
-                <th class="p-4">Vai trò RBAC</th>
-                <th class="p-4">Sự kiện (Action)</th>
-                <th class="p-4">Đối tượng tác động</th>
-                <th class="p-4">Kết quả</th>
-            </tr>
-        </thead>
-        <tbody class="divide-y divide-[#edf0e9]">
-            <tr>
-                <td class="p-4 font-mono text-[11px]">2026-10-29 11:56:12</td>
-                <td class="p-4 font-bold">USR-3104 (Lê Hoàng Nam)</td>
-                <td class="p-4"><span class="bg-[#143e31] text-[#f4c654] px-2 py-0.5 rounded font-bold">DRIVER</span></td>
-                <td class="p-4">ORDER_STATUS_TRANSITION</td>
-                <td class="p-4">#ORD-2026-088 (Ready → OutForDelivery)</td>
-                <td class="p-4 text-[#146345] font-bold">200 OK</td>
-            </tr>
-            <tr>
-                <td class="p-4 font-mono text-[11px]">2026-10-29 11:44:05</td>
-                <td class="p-4 font-bold">USR-2048 (Bếp Nhà)</td>
-                <td class="p-4"><span class="bg-emerald-50 text-[#146345] px-2 py-0.5 rounded font-bold">RESTAURANT_MANAGER</span></td>
-                <td class="p-4">ORDER_ACCEPT_PREPARE</td>
-                <td class="p-4">#ORD-2026-088 (Pending → Preparing)</td>
-                <td class="p-4 text-[#146345] font-bold">200 OK</td>
-            </tr>
-            <tr>
-                <td class="p-4 font-mono text-[11px]">2026-10-29 11:42:30</td>
-                <td class="p-4 font-bold">EXTERNAL_GATEWAY</td>
-                <td class="p-4"><span class="bg-blue-50 text-blue-800 px-2 py-0.5 rounded font-bold">PAYMENT_GATEWAY</span></td>
-                <td class="p-4">WEBHOOK_PAYMENT_SUCCESS</td>
-                <td class="p-4">TXN-99201 (#ORD-2026-088 • 203.000đ)</td>
-                <td class="p-4 text-[#146345] font-bold">VERIFIED</td>
-            </tr>
-            <tr>
-                <td class="p-4 font-mono text-[11px]">2026-10-29 10:15:00</td>
-                <td class="p-4 font-bold">USR-0001 (System Admin)</td>
-                <td class="p-4"><span class="bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-bold">ADMIN</span></td>
-                <td class="p-4">UPDATE_BILLING_CONFIG</td>
-                <td class="p-4">Commission=15%, BaseDeliveryFee=15000</td>
-                <td class="p-4 text-[#146345] font-bold">logged</td>
-            </tr>
-        </tbody>
-    </table>
+    <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+            <thead>
+                <tr class="bg-[#f7f8f5] border-b border-[#e3e8df] text-[#73907a] uppercase tracking-wider whitespace-nowrap">
+                    <th class="p-4">Thời gian (ISO-8601)</th>
+                    <th class="p-4">Actor / User ID</th>
+                    <th class="p-4">Vai trò RBAC</th>
+                    <th class="p-4">Sự kiện (Action)</th>
+                    <th class="p-4">Đối tượng tác động</th>
+                    <th class="p-4">Kết quả</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-[#edf0e9]">
+                <tr>
+                    <td class="p-4 font-mono text-[11px] whitespace-nowrap">2026-10-29 11:56:12</td>
+                    <td class="p-4 font-bold whitespace-nowrap">USR-3104 (Lê Hoàng Nam)</td>
+                    <td class="p-4 whitespace-nowrap"><span class="bg-[#143e31] text-[#f4c654] px-2.5 py-1 rounded font-bold">DRIVER</span></td>
+                    <td class="p-4 font-mono whitespace-nowrap">ORDER_STATUS_TRANSITION</td>
+                    <td class="p-4 whitespace-nowrap">#ORD-2026-088 (Ready → OutForDelivery)</td>
+                    <td class="p-4 text-[#146345] font-bold whitespace-nowrap">200 OK</td>
+                </tr>
+                <tr>
+                    <td class="p-4 font-mono text-[11px] whitespace-nowrap">2026-10-29 11:44:05</td>
+                    <td class="p-4 font-bold whitespace-nowrap">USR-2048 (Bếp Nhà)</td>
+                    <td class="p-4 whitespace-nowrap"><span class="bg-emerald-50 text-[#146345] px-2.5 py-1 rounded font-bold">RESTAURANT_MANAGER</span></td>
+                    <td class="p-4 font-mono whitespace-nowrap">ORDER_ACCEPT_PREPARE</td>
+                    <td class="p-4 whitespace-nowrap">#ORD-2026-088 (Pending → Preparing)</td>
+                    <td class="p-4 text-[#146345] font-bold whitespace-nowrap">200 OK</td>
+                </tr>
+                <tr>
+                    <td class="p-4 font-mono text-[11px] whitespace-nowrap">2026-10-29 11:42:30</td>
+                    <td class="p-4 font-bold whitespace-nowrap">EXTERNAL_GATEWAY</td>
+                    <td class="p-4 whitespace-nowrap"><span class="bg-blue-50 text-blue-800 px-2.5 py-1 rounded font-bold">PAYMENT_GATEWAY</span></td>
+                    <td class="p-4 font-mono whitespace-nowrap">WEBHOOK_PAYMENT_SUCCESS</td>
+                    <td class="p-4 whitespace-nowrap">TXN-99201 (#ORD-2026-088 • 203.000đ)</td>
+                    <td class="p-4 text-[#146345] font-bold whitespace-nowrap">VERIFIED</td>
+                </tr>
+                <tr>
+                    <td class="p-4 font-mono text-[11px] whitespace-nowrap">2026-10-29 10:15:00</td>
+                    <td class="p-4 font-bold whitespace-nowrap">USR-0001 (System Admin)</td>
+                    <td class="p-4 whitespace-nowrap"><span class="bg-amber-100 text-amber-900 px-2.5 py-1 rounded font-bold">ADMIN</span></td>
+                    <td class="p-4 font-mono whitespace-nowrap">UPDATE_BILLING_CONFIG</td>
+                    <td class="p-4 whitespace-nowrap">Commission=15%, BaseDeliveryFee=15000</td>
+                    <td class="p-4 text-[#146345] font-bold whitespace-nowrap">LOGGED</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
 </div>
 {% endblock %}
-

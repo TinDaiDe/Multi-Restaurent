@@ -18,7 +18,7 @@ async def orders(request: Request):
 async def menu(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="restaurant/menu_management.html",
+        name="restaurant/menu.html",
         context={},
     )
 
@@ -27,7 +27,7 @@ async def menu(request: Request):
 async def store_info(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="restaurant/store_profile.html",
+        name="restaurant/store_info.html",
         context={},
     )
 
@@ -36,6 +36,6 @@ async def store_info(request: Request):
 async def revenue(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="restaurant/revenue_history.html",
+        name="restaurant/revenue.html",
         context={},
     )

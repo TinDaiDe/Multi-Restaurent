@@ -23,9 +23,9 @@ customer_templates/
     │   ├── navbar.html                    # Thanh điều hướng Khách hàng
     │   ├── footer.html                    # Chân trang dùng chung
     │   ├── cart_drawer.html               # Ngăn kéo giỏ hàng nhanh (Slide-over Drawer)
-    │   ├── restaurant_sidebar.html        # Sidebar điều hướng Quản lý Nhà hàng
-    │   ├── driver_nav.html                # Bottom Navigation Bar cho Tài xế
-    │   └── admin_sidebar.html             # Sidebar điều hướng System Admin
+    │   ├── restaurant_sidebar.html         # Header và điều hướng Quản lý Nhà hàng
+    │   ├── driver_nav.html                 # Điều hướng header cho Tài xế
+    │   └── admin_sidebar.html              # Header và điều hướng System Admin
     ├── modals/
     │   ├── auth/
     │   │   ├── modal_login.html           # Đăng nhập JWT & Chuyển nhanh vai trò RBAC (UC-01, NFR-10, NFR-11)

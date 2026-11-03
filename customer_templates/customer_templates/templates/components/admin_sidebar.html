@@ -1,45 +1,47 @@
-<aside class="w-full lg:w-64 bg-[#143e31] text-white flex-shrink-0 flex flex-col justify-between p-5">
-    <div>
-        <div class="pb-5 mb-5 border-b border-white/10">
-            <a href="/admin/dashboard" class="text-2xl font-extrabold tracking-tight text-white no-underline block">
-                ❧ lá<span class="text-[#d7e7b7]">bếp</span><span class="text-sm">.</span>
-            </a>
-            <div class="text-[11px] uppercase tracking-widest text-[#f4c654] mt-1 font-bold">System Admin Portal</div>
+<header class="sticky top-0 z-20 bg-[#143e31] text-white shadow-sm">
+    <div class="max-w-7xl mx-auto px-4">
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-3 py-3">
+            <div>
+                <a href="/admin/dashboard" class="text-2xl font-extrabold tracking-tight text-white no-underline block">
+                    ❧ lá<span class="text-[#d7e7b7]">bếp</span><span class="text-sm">.</span>
+                </a>
+                <div class="text-[11px] uppercase tracking-widest text-[#f4c654] mt-1 font-bold">System Admin Portal</div>
+            </div>
+            <div class="ml-auto flex flex-wrap items-center justify-end gap-3">
+                <span class="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-2.5 py-1 text-[11px] font-bold text-[#f4c654] uppercase tracking-wider">
+                    RBAC: SYSTEM ADMIN
+                </span>
+                <span class="text-xs text-emerald-100/75 hidden sm:inline">Giám sát toàn sàn • SLA Availability ≥ 99.5% (NFR-01)</span>
+                <span class="text-xs bg-emerald-50 text-[#146345] border border-emerald-200 px-3 py-1 rounded-full font-medium">
+                    Dispatch Service: Healthy (≤ 1.0s)
+                </span>
+                <div class="h-9 w-9 rounded-full bg-[#f4c654] text-[#143e31] font-bold grid place-items-center text-xs">AD</div>
+                <div role="group" aria-label="Chuyển nhanh phân hệ" class="flex items-center gap-1 border-l border-white/20 pl-2">
+                    <a href="/" class="rounded-lg px-2 py-1 text-xs text-emerald-100 no-underline hover:bg-white/10 hover:text-white">Customer</a>
+                    <a href="/restaurant/orders" class="rounded-lg px-2 py-1 text-xs text-emerald-100 no-underline hover:bg-white/10 hover:text-white">Restaurant</a>
+                    <a href="/driver/order-board" class="rounded-lg px-2 py-1 text-xs text-emerald-100 no-underline hover:bg-white/10 hover:text-white">Driver</a>
+                </div>
+            </div>
         </div>
-        <nav class="space-y-1.5 text-sm">
-            <a href="/admin/dashboard" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#146345] text-white font-semibold no-underline">
+        <nav aria-label="Điều hướng quản trị" class="mx-0 flex max-w-none items-center gap-2 overflow-x-auto border-t border-white/10 px-0 py-2 lg:flex-wrap lg:overflow-visible">
+            <a href="/admin/dashboard" class="flex shrink-0 items-center gap-2 rounded-lg bg-[#146345] px-3 py-2 text-white font-semibold no-underline">
                 <span>📈 Thống kê toàn sàn</span>
-                <span class="text-[10px] bg-[#f4c654] text-[#143e31] font-bold px-2 py-0.5 rounded-full">UC-19</span>
             </a>
-            <a href="/admin/users" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-emerald-100 hover:bg-white/10 no-underline transition">
+            <a href="/admin/users" class="flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-emerald-100 hover:bg-white/10 no-underline transition">
                 <span>👥 Tài khoản & RBAC</span>
-                <span class="text-[10px] text-emerald-300">UC-16</span>
             </a>
-            <a href="/admin/orders-monitor" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-emerald-100 hover:bg-white/10 no-underline transition">
+            <a href="/admin/orders-monitor" class="flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-emerald-100 hover:bg-white/10 no-underline transition">
                 <span>📦 Giám sát đơn hàng</span>
-                <span class="text-[10px] text-emerald-300">UC-17</span>
             </a>
-            <a href="/admin/dispatch-monitor" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-emerald-100 hover:bg-white/10 no-underline transition">
+            <a href="/admin/dispatch-monitor" class="flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-emerald-100 hover:bg-white/10 no-underline transition">
                 <span>🛰️ Giám sát điều phối</span>
-                <span class="text-[10px] text-emerald-300">UC-18</span>
             </a>
-            <a href="/admin/billing-config" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-emerald-100 hover:bg-white/10 no-underline transition">
+            <a href="/admin/billing-config" class="flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-emerald-100 hover:bg-white/10 no-underline transition">
                 <span>⚙️ Cấu hình phí & Hoa hồng</span>
-                <span class="text-[10px] text-emerald-300">FR-22</span>
             </a>
-            <a href="/admin/audit-logs" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-emerald-100 hover:bg-white/10 no-underline transition">
+            <a href="/admin/audit-logs" class="flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-emerald-100 hover:bg-white/10 no-underline transition">
                 <span>🛡️ Nhật ký Audit Log</span>
-                <span class="text-[10px] text-emerald-300">FR-24</span>
             </a>
         </nav>
     </div>
-    <div class="pt-5 border-t border-white/10 text-xs text-emerald-200/80 space-y-2">
-        <div class="font-semibold text-white">Chuyển nhanh phân hệ:</div>
-        <div class="grid grid-cols-3 gap-1.5 text-[11px] text-center">
-            <a href="/" class="bg-white/10 hover:bg-white/20 py-1.5 rounded text-white no-underline">Customer</a>
-            <a href="/restaurant/orders" class="bg-white/10 hover:bg-white/20 py-1.5 rounded text-white no-underline">Restaurant</a>
-            <a href="/driver/order-board" class="bg-white/10 hover:bg-white/20 py-1.5 rounded text-white no-underline">Driver</a>
-        </div>
-    </div>
-</aside>
-
+</header>

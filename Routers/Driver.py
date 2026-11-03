@@ -9,7 +9,7 @@ templates = Jinja2Templates(directory="public/templates")
 async def order_board(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="driver/board.html",
+        name="driver/order-board.html",
         context={},
     )
 
@@ -18,7 +18,7 @@ async def order_board(request: Request):
 async def delivery_active(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="driver/active_trip.html",
+        name="driver/delivery-active.html",
         context={},
     )
 

@@ -1,23 +1,9 @@
 {% extends "layouts/base.html" %}
 {% block title %}Quản trị hệ thống — Lá Bếp System Admin{% endblock %}
 {% block body %}
-<div class="min-h-screen bg-[#f4f6f3] text-[#243b30] flex flex-col lg:flex-row">
+<div class="min-h-screen bg-[#f4f6f3] text-[#243b30] flex flex-col">
     {% include "components/admin_sidebar.html" %}
     <div class="flex-1 flex flex-col min-w-0">
-        <header class="bg-white border-b border-[#e3e8df] px-6 py-4 flex items-center justify-between sticky top-0 z-10">
-            <div class="flex items-center gap-3">
-                <span class="inline-flex items-center gap-1.5 rounded-md bg-[#143e31] px-2.5 py-1 text-[11px] font-bold text-[#f4c654] uppercase tracking-wider">
-                    RBAC: SYSTEM ADMIN
-                </span>
-                <span class="text-xs text-[#819087] hidden sm:inline">Giám sát toàn sàn • SLA Availability ≥ 99.5% (NFR-01)</span>
-            </div>
-            <div class="flex items-center gap-4">
-                <span class="text-xs bg-emerald-50 text-[#146345] border border-emerald-200 px-3 py-1 rounded-full font-medium">
-                    Dispatch Service: Healthy (≤ 1.0s)
-                </span>
-                <div class="h-9 w-9 rounded-full bg-[#143e31] text-[#f4c654] font-bold grid place-items-center text-xs">AD</div>
-            </div>
-        </header>
         <main class="flex-1 p-6 max-w-7xl w-full mx-auto">
             {% block content %}{% endblock %}
         </main>
@@ -28,4 +14,3 @@
 </div>
 {% block modals %}{% endblock %}
 {% endblock %}
-
