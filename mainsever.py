@@ -1,10 +1,18 @@
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 import importlib
 from pathlib import Path
 import Routers
 app = FastAPI()
 
-router_dir =  Path(__file__).parent / "Routers"
+project_dir = Path(__file__).parent
+router_dir = project_dir / "Routers"
+
+app.mount(
+    "/static",
+    StaticFiles(directory=project_dir / "public" / "static"),
+    name="static",
+)
 
 for file in router_dir.glob("*.py"):
     if file.stem == "__init__":

@@ -1,0 +1,52 @@
+<aside class="w-full lg:w-80 bg-[#143e31] text-white flex-shrink-0 flex flex-col justify-between p-5 select-none">
+    <div>
+        <div class="pb-5 mb-5 border-b border-white/10">
+            <a href="/restaurant/orders" class="text-2xl font-extrabold tracking-tight text-white no-underline block">
+                ❧ lá<span class="text-[#d7e7b7]">bếp</span><span class="text-sm">.</span>
+            </a>
+            <div class="text-[11px] uppercase tracking-widest text-[#d7e7b7] mt-1 font-semibold">Restaurant Portal</div>
+        </div>
+        <nav class="flex flex-col gap-2 text-[13px]" id="restaurantSidebarNav">
+            <a href="/restaurant/orders" class="sidebar-link group flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-emerald-100 hover:bg-white/10 hover:translate-x-1 no-underline transition-all duration-200 whitespace-nowrap">
+                <span class="flex items-center gap-2.5"><span>🔔</span><span class="group-hover:tracking-wide transition-all">Đơn hàng trực tiếp</span></span>
+                <span class="badge-tag text-[10px] bg-white/10 text-emerald-200 font-bold px-2.5 py-0.5 rounded-full shrink-0">UC-09/10</span>
+            </a>
+            <a href="/restaurant/menu" class="sidebar-link group flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-emerald-100 hover:bg-white/10 hover:translate-x-1 no-underline transition-all duration-200 whitespace-nowrap">
+                <span class="flex items-center gap-2.5"><span>🍲</span><span class="group-hover:tracking-wide transition-all">Quản lý thực đơn</span></span>
+                <span class="badge-tag text-[10px] bg-white/10 text-emerald-200 font-bold px-2.5 py-0.5 rounded-full shrink-0">UC-07</span>
+            </a>
+            <a href="/restaurant/store-info" class="sidebar-link group flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-emerald-100 hover:bg-white/10 hover:translate-x-1 no-underline transition-all duration-200 whitespace-nowrap">
+                <span class="flex items-center gap-2.5"><span>🏪</span><span class="group-hover:tracking-wide transition-all">Thông tin & Vị trí quán</span></span>
+                <span class="badge-tag text-[10px] bg-white/10 text-emerald-200 font-bold px-2.5 py-0.5 rounded-full shrink-0">UC-08</span>
+            </a>
+            <a href="/restaurant/revenue" class="sidebar-link group flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-emerald-100 hover:bg-white/10 hover:translate-x-1 no-underline transition-all duration-200 whitespace-nowrap">
+                <span class="flex items-center gap-2.5"><span>📊</span><span class="group-hover:tracking-wide transition-all">Lịch sử & Doanh thu</span></span>
+                <span class="badge-tag text-[10px] bg-white/10 text-emerald-200 font-bold px-2.5 py-0.5 rounded-full shrink-0">FR-12</span>
+            </a>
+        </nav>
+    </div>
+    <div class="pt-5 border-t border-white/10 text-xs text-emerald-200/80 space-y-2.5">
+        <div class="font-semibold text-white">Chuyển nhanh phân hệ:</div>
+        <div class="grid grid-cols-3 gap-2 text-[11px] text-center">
+            <a href="/" class="bg-white/10 hover:bg-white/20 py-2 rounded-lg text-white font-medium no-underline transition">Customer</a>
+            <a href="/driver/order-board" class="bg-white/10 hover:bg-white/20 py-2 rounded-lg text-white font-medium no-underline transition">Driver</a>
+            <a href="/admin/dashboard" class="bg-white/10 hover:bg-white/20 py-2 rounded-lg text-white font-medium no-underline transition">Admin</a>
+        </div>
+    </div>
+</aside>
+<script>
+    (function() {
+        const path = window.location.pathname;
+        document.querySelectorAll('#restaurantSidebarNav .sidebar-link').forEach(link => {
+            if (link.getAttribute('href') === path) {
+                link.classList.remove('text-emerald-100', 'hover:bg-white/10');
+                link.classList.add('bg-[#146345]', 'text-white', 'font-semibold', 'shadow-sm');
+                const badge = link.querySelector('.badge-tag');
+                if (badge) {
+                    badge.classList.remove('bg-white/10', 'text-emerald-200');
+                    badge.classList.add('bg-[#f4c654]', 'text-[#143e31]');
+                }
+            }
+        });
+    })();
+</script>

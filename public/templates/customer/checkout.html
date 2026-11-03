@@ -1,0 +1,87 @@
+{% extends "layouts/customer_layout.html" %}
+{% block title %}Thanh toán / đặt hàng — Lá Bếp{% endblock %}
+{% block content %}
+<main class="shell">
+    <div class="eyebrow">Khách hàng • UC-04 • FR-04 & FR-05 • NFR-12</div>
+    <h1 class="text-3xl font-extrabold my-3 text-[#243b30]">Xác nhận đặt hàng & Thanh toán</h1>
+    {# UC-04, FR-04, FR-05: Địa chỉ giao hàng, thông tin liên hệ, tích hợp Payment Gateway #}
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
+        <section class="lg:col-span-2 space-y-5">
+            <div class="rounded-2xl border border-[#e3e8df] bg-white p-6">
+                <h2 class="text-base font-bold text-[#243b30] mb-4">1. Địa chỉ & Thông tin nhận hàng (Geospatial Coordinates)</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div>
+                        <label class="block font-semibold mb-1">Người nhận hàng</label>
+                        <input type="text" value="Nguyễn Minh Anh" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                    </div>
+                    <div>
+                        <label class="block font-semibold mb-1">Số điện thoại liên hệ</label>
+                        <input type="tel" value="0908123412" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block font-semibold mb-1">Địa chỉ giao hàng chi tiết</label>
+                        <input type="text" value="Số 19 Nguyễn Hữu Thọ, Phường Tân Phong, Quận 7, TP.HCM" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block font-semibold mb-1">Ghi chú giao hàng cho tài xế</label>
+                        <input type="text" placeholder="Ví dụ: Gọi điện khi tới sảnh B..." value="Giao tại sảnh cổng chính tòa nhà" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                    </div>
+                </div>
+            </div>
+
+            <div class="rounded-2xl border border-[#e3e8df] bg-white p-6">
+                <h2 class="text-base font-bold text-[#243b30] mb-4">2. Phương thức thanh toán (Payment Gateway Integration - FR-05)</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <label class="flex items-start gap-3 border-2 border-[#146345] bg-[#f0f6ec] p-4 rounded-xl cursor-pointer">
+                        <input type="radio" name="payment_method" checked class="accent-[#146345] mt-0.5">
+                        <div>
+                            <div class="font-bold text-[#146345]">Cổng thanh toán VNPay QR / Thẻ ATM</div>
+                            <p class="text-[#819087] mt-1 m-0">Xác nhận tức thì qua HTTPS/TLS Tokenization (NFR-12).</p>
+                        </div>
+                    </label>
+                    <label class="flex items-start gap-3 border border-[#e1e7df] p-4 rounded-xl cursor-pointer">
+                        <input type="radio" name="payment_method" class="accent-[#146345] mt-0.5">
+                        <div>
+                            <div class="font-bold text-[#243b30]">Ví điện tử MoMo Sandbox</div>
+                            <p class="text-[#819087] mt-1 m-0">Thanh toán nhanh bằng mã QR ứng dụng MoMo.</p>
+                        </div>
+                    </label>
+                    <label class="flex items-start gap-3 border border-[#e1e7df] p-4 rounded-xl cursor-pointer">
+                        <input type="radio" name="payment_method" class="accent-[#146345] mt-0.5">
+                        <div>
+                            <div class="font-bold text-[#243b30]">Thẻ Quốc tế Visa / MasterCard (Stripe)</div>
+                            <p class="text-[#819087] mt-1 m-0">Không lưu trữ trực tiếp dữ liệu thẻ nhạy cảm trên hệ thống.</p>
+                        </div>
+                    </label>
+                    <label class="flex items-start gap-3 border border-[#e1e7df] p-4 rounded-xl cursor-pointer">
+                        <input type="radio" name="payment_method" class="accent-[#146345] mt-0.5">
+                        <div>
+                            <div class="font-bold text-[#243b30]">Tiền mặt khi nhận hàng (COD)</div>
+                            <p class="text-[#819087] mt-1 m-0">Thanh toán trực tiếp cho tài xế khi nhận món.</p>
+                        </div>
+                    </label>
+                </div>
+            </div>
+        </section>
+
+        <aside class="rounded-2xl border border-[#e3e8df] bg-white p-6 h-fit space-y-4">
+            <h2 class="text-base font-bold text-[#243b30]">Chi tiết thanh toán</h2>
+            <div class="text-xs space-y-2 border-b border-[#edf0e9] pb-4">
+                <div class="flex justify-between"><span>2x Cơm gà nướng mật ong (Lớn)</span><b>168.000đ</b></div>
+                <div class="flex justify-between"><span>1x Trà đào cam sả (Vừa)</span><b>35.000đ</b></div>
+                <div class="flex justify-between text-[#819087]"><span>Phí giao hàng (1.2 km)</span><span>15.000đ</span></div>
+                <div class="flex justify-between text-[#146345]"><span>Khuyến mãi áp dụng</span><span>−15.000đ</span></div>
+            </div>
+            <div class="flex justify-between items-center">
+                <span class="font-bold text-sm">Tổng thanh toán</span>
+                <span class="price text-2xl">203.000đ</span>
+            </div>
+            <a href="/tracking/ORD-2026-088" class="block text-center w-full rounded-xl bg-[#146345] text-white font-bold py-3.5 text-xs no-underline">
+                🔒 Thanh toán & Đặt đơn ngay (UC-04)
+            </a>
+            <p class="text-[11px] text-[#819087] text-center m-0">Sau khi thanh toán thành công, đơn chuyển sang trạng thái <b>Paid → Pending</b> và đồng bộ tới Nhà hàng.</p>
+        </aside>
+    </div>
+</main>
+{% endblock %}

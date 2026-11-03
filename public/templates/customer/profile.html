@@ -1,0 +1,47 @@
+{% extends "layouts/customer_layout.html" %}
+{% block title %}Hồ sơ cá nhân — Lá Bếp{% endblock %}
+{% block content %}
+<main class="shell">
+    <div class="eyebrow">Khách hàng • UC-01 • NFR-10 & NFR-14</div>
+    <h1 class="text-3xl font-extrabold my-3 text-[#243b30]">Hồ sơ cá nhân & Sổ địa chỉ</h1>
+    {# UC-01: Quản lý tài khoản và địa chỉ giao hàng của khách hàng #}
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
+        <section class="rounded-2xl border border-[#e3e8df] bg-white p-6 space-y-4 h-fit">
+            <div class="flex items-center gap-4">
+                <div class="h-14 w-14 rounded-full bg-[#146345] text-white font-extrabold text-lg grid place-items-center">MA</div>
+                <div>
+                    <h2 class="text-base font-bold text-[#243b30] m-0">Nguyễn Minh Anh</h2>
+                    <span class="text-xs text-[#819087]">Vai trò: CUSTOMER (Đã xác thực JWT)</span>
+                </div>
+            </div>
+            <div class="text-xs space-y-2 pt-2 border-t border-[#edf0e9]">
+                <div class="flex justify-between"><span class="text-[#819087]">Email:</span><b>minhanh@student.tdtu.edu.vn</b></div>
+                <div class="flex justify-between"><span class="text-[#819087]">Điện thoại:</span><b>0908 123 412</b></div>
+                <div class="flex justify-between"><span class="text-[#819087]">Hạng thành viên:</span><b class="text-[#146345]">Bạn Thân Lá Bếp</b></div>
+            </div>
+        </section>
+
+        <section class="lg:col-span-2 rounded-2xl border border-[#e3e8df] bg-white p-6 space-y-4">
+            <h2 class="text-base font-bold text-[#243b30] m-0">Cập nhật thông tin & Địa chỉ giao hàng mặc định</h2>
+            <form class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs" onsubmit="event.preventDefault();">
+                <div>
+                    <label class="block font-semibold mb-1">Họ và tên</label>
+                    <input type="text" value="Nguyễn Minh Anh" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                </div>
+                <div>
+                    <label class="block font-semibold mb-1">Số điện thoại</label>
+                    <input type="tel" value="0908123412" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                </div>
+                <div class="md:col-span-2">
+                    <label class="block font-semibold mb-1">Địa chỉ giao hàng mặc định (Geospatial Privacy - NFR-13)</label>
+                    <input type="text" value="Số 19 Nguyễn Hữu Thọ, Phường Tân Phong, Quận 7, TP.HCM" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                </div>
+                <div class="md:col-span-2 flex justify-end">
+                    <button type="submit" class="rounded-xl bg-[#146345] text-white font-semibold px-5 py-2.5 border-0">Lưu thay đổi</button>
+                </div>
+            </form>
+        </section>
+    </div>
+</main>
+{% endblock %}

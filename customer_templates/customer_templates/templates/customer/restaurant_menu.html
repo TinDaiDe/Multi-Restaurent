@@ -1,0 +1,90 @@
+{% extends "layouts/customer_layout.html" %}
+{% block title %}Thực đơn nhà hàng — Lá Bếp{% endblock %}
+{% block content %}
+<main class="shell">
+    {# UC-02, FR-01, FR-02 #}
+    <div class="rounded-2xl bg-white border border-[#e3e8df] p-6 mb-6 flex flex-col md:flex-row justify-between gap-6 items-start md:items-center">
+        <div>
+            <div class="eyebrow">Khách hàng • UC-02 • FR-01 & FR-02</div>
+            <h1 class="text-3xl font-extrabold my-2 text-[#243b30]">Bếp Nhà — Cơm Ngon Mỗi Ngày</h1>
+            <p class="text-xs text-[#819087] mb-3">📍 124 Nguyễn Thị Minh Khai, Quận 1, TP.HCM • Cách bạn 1.2 km</p>
+            <div class="flex flex-wrap gap-2 text-xs">
+                <span class="bg-emerald-50 text-[#146345] font-bold px-3 py-1 rounded-full border border-emerald-200">● Đang mở cửa (07:00 – 21:30)</span>
+                <span class="bg-amber-50 text-amber-800 font-semibold px-3 py-1 rounded-full">★ 4.9 (128 đánh giá)</span>
+                <span class="bg-[#f7f8f5] text-[#243b30] px-3 py-1 rounded-full">⏱ Giao trong 20–30 phút</span>
+            </div>
+        </div>
+        <div class="bg-[#e8efdf] p-4 rounded-xl text-xs max-w-xs">
+            <div class="font-bold text-[#146345] mb-1">🎁 Ưu đãi tại quán</div>
+            <p class="text-[#243b30] m-0">Giảm 15.000đ cho đơn từ 120.000đ. Tùy biến khẩu phần và món thêm trực tiếp trên từng món.</p>
+        </div>
+    </div>
+
+    <div class="flex gap-2 mb-6 overflow-x-auto pb-1 text-xs">
+        <button class="bg-[#146345] text-white font-semibold px-4 py-2 rounded-lg border-0">Tất cả (6)</button>
+        <button class="bg-white text-[#243b30] px-4 py-2 rounded-lg border border-[#e3e8df]">Món chính bán chạy</button>
+        <button class="bg-white text-[#243b30] px-4 py-2 rounded-lg border border-[#e3e8df]">Canh & Rau thêm</button>
+        <button class="bg-white text-[#243b30] px-4 py-2 rounded-lg border border-[#e3e8df]">Đồ uống nhà làm</button>
+    </div>
+
+    <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <article class="bg-white rounded-2xl border border-[#e3e8df] overflow-hidden flex flex-col justify-between">
+            <div>
+                <div class="h-40 bg-[#e4e9dc] relative">
+                    <img src="https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=600&q=80" alt="Cơm gà nướng mật ong" class="w-full h-full object-cover">
+                    <span class="badge">BÁN CHẠY</span>
+                </div>
+                <div class="p-4">
+                    <h3 class="font-bold text-base text-[#243b30] mb-1">Cơm gà nướng mật ong</h3>
+                    <p class="text-xs text-[#819087] leading-relaxed">Gà nướng phủ sốt mật ong thơm dịu, dùng kèm cơm nóng, dưa leo và canh rong biển.</p>
+                </div>
+            </div>
+            <div class="px-4 pb-4 flex items-center justify-between">
+                <span class="price text-base">59.000đ</span>
+                <button type="button" onclick="document.getElementById('modal_dish_custom')?.showModal()" class="rounded-xl bg-[#146345] text-white text-xs font-semibold px-3.5 py-2 border-0">
+                    ＋ Tùy biến & Thêm
+                </button>
+            </div>
+        </article>
+
+        <article class="bg-white rounded-2xl border border-[#e3e8df] overflow-hidden flex flex-col justify-between">
+            <div>
+                <div class="h-40 bg-[#e4e9dc] relative">
+                    <img src="https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=600&q=80" alt="Cơm cá hồi áp chảo" class="w-full h-full object-cover">
+                    <span class="badge">MÓN MỚI</span>
+                </div>
+                <div class="p-4">
+                    <h3 class="font-bold text-base text-[#243b30] mb-1">Cơm cá hồi áp chảo sốt chanh</h3>
+                    <p class="text-xs text-[#819087] leading-relaxed">Cá hồi tươi áp chảo vàng giòn da, ăn kèm gạo lứt hoặc cơm trắng và rau củ hấp.</p>
+                </div>
+            </div>
+            <div class="px-4 pb-4 flex items-center justify-between">
+                <span class="price text-base">89.000đ</span>
+                <button type="button" onclick="document.getElementById('modal_dish_custom')?.showModal()" class="rounded-xl bg-[#146345] text-white text-xs font-semibold px-3.5 py-2 border-0">
+                    ＋ Tùy biến & Thêm
+                </button>
+            </div>
+        </article>
+
+        <article class="bg-white rounded-2xl border border-[#e3e8df] overflow-hidden flex flex-col justify-between opacity-75">
+            <div>
+                <div class="h-40 bg-[#e4e9dc] relative">
+                    <img src="https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=600&q=80" alt="Cơm bò lúc lắc" class="w-full h-full object-cover">
+                    <span class="absolute top-3 left-3 bg-red-600 text-white text-[10px] font-bold px-2.5 py-1 rounded">TẠM HẾT HÀNG (US-01)</span>
+                </div>
+                <div class="p-4">
+                    <h3 class="font-bold text-base text-[#243b30] mb-1">Cơm bò lúc lắc tiêu xanh</h3>
+                    <p class="text-xs text-[#819087] leading-relaxed">Thăn bò Úc xào lửa lớn cùng ớt chuông và sốt tiêu xanh Phú Quốc.</p>
+                </div>
+            </div>
+            <div class="px-4 pb-4 flex items-center justify-between">
+                <span class="price text-base">75.000đ</span>
+                <button type="button" disabled class="rounded-xl bg-gray-200 text-gray-500 text-xs font-semibold px-3.5 py-2 border-0 cursor-not-allowed">
+                    Ngừng phục vụ
+                </button>
+            </div>
+        </article>
+    </section>
+</main>
+{% endblock %}
+{% block modals %}{% include "modals/customer/modal_dish_custom.html" %}{% endblock %}
