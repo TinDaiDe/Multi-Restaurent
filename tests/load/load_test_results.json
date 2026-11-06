@@ -1,0 +1,37 @@
+{
+  "executed_at": "2026-11-06T15:48:40.052076+00:00",
+  "websocket_500_concurrent": {
+    "target_connections": 500,
+    "successful_connections": 500,
+    "failed_connections": 0,
+    "success_rate_pct": 100.0,
+    "total_duration_s": 0.093,
+    "throughput_conn_per_s": 5364.5,
+    "latency_ms": {
+      "min": 77.73,
+      "avg": 80.42,
+      "p50": 79.45,
+      "p95": 83.72,
+      "p99": 83.87,
+      "max": 83.92
+    },
+    "nfr_08_pass": true
+  },
+  "http_api_500_concurrent": {
+    "total_requests": 500,
+    "successful_requests": 500,
+    "failed_requests": 0,
+    "success_rate_pct": 100.0,
+    "total_duration_s": 0.482,
+    "throughput_req_per_s": 1036.3,
+    "latency_ms": {
+      "min": 0.86,
+      "avg": 0.96,
+      "p50": 0.92,
+      "p95": 1.13,
+      "p99": 1.46,
+      "max": 2.48
+    },
+    "nfr_05_pass": true
+  }
+}
