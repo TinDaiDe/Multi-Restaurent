@@ -59,8 +59,10 @@ def run_up():
     
     # Nếu đang chạy trên PostgreSQL, ưu tiên chạy file SQL chuẩn PostGIS
     if "postgresql" in engine.dialect.name.lower():
-        sql_file = MIGRATION_DIR / "001_initial_core_entities.sql"
-        return execute_sql_file(engine, sql_file)
+        ok1 = execute_sql_file(engine, MIGRATION_DIR / "001_initial_core_entities.sql")
+        ok2 = execute_sql_file(engine, MIGRATION_DIR / "002_seed_sample_data.sql")
+        ok3 = execute_sql_file(engine, MIGRATION_DIR / "003_transaction_and_wallet_entities.sql")
+        return ok1 and ok2 and ok3
     else:
         # Nếu đang chạy trên SQLite fallback (chưa bật Docker/PostgreSQL)
         print("[Migrate] Phát hiện SQLite/fallback engine, khởi tạo bảng bằng SQLAlchemy Metadata...")
@@ -75,8 +77,9 @@ def run_seed():
     print(" NẠP DỮ LIỆU MẪU (SEEDING SAMPLE DATA)")
     print("=" * 60)
     engine = get_engine()
-    sql_file = MIGRATION_DIR / "002_seed_sample_data.sql"
-    return execute_sql_file(engine, sql_file)
+    ok1 = execute_sql_file(engine, MIGRATION_DIR / "002_seed_sample_data.sql")
+    ok2 = execute_sql_file(engine, MIGRATION_DIR / "003_transaction_and_wallet_entities.sql")
+    return ok1 and ok2
 
 
 def run_down():
@@ -104,13 +107,25 @@ def check_status():
         engine = get_engine()
         inspector = inspect(engine)
         existing_tables = inspector.get_table_names()
-        expected_tables = ["users", "restaurants", "drivers", "menus", "food_items"]
+        expected_tables = [
+            "users",
+            "restaurants",
+            "drivers",
+            "menus",
+            "food_items",
+            "orders",
+            "order_items",
+            "deliveries",
+            "payments",
+            "wallets",
+            "wallet_transactions",
+        ]
 
         print(f"Các bảng hiện có trong DB ({len(existing_tables)} bảng):")
         for t in existing_tables:
             print(f"  - {t}")
 
-        print("\nKiểm tra bảng thực thể lõi:")
+        print("\nKiểm tra toàn bộ 11 bảng thực thể lõi & giao dịch:")
         all_present = True
         for t in expected_tables:
             present = t in existing_tables
@@ -120,7 +135,7 @@ def check_status():
                 all_present = False
 
         if all_present:
-            print("\n>> Toàn bộ 5 bảng thực thể lõi đã sẵn sàng!")
+            print("\n>> Toàn bộ 11 bảng thực thể lõi & giao dịch vận hành đã sẵn sàng!")
         else:
             print("\n>> Cần chạy `python migrations/run_migration.py --up` để hoàn tất.")
     except Exception as exc:
