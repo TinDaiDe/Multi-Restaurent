@@ -5,7 +5,7 @@
     <div class="eyebrow">Khách hàng • UC-05 • FR-06 • NFR-08 (WebSocket ≤ 2s)</div>
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 my-3">
         <div>
-            <h1 class="text-3xl font-extrabold text-[#243b30] m-0">Theo dõi đơn hàng #ORD-2026-088</h1>
+            <h1 class="text-3xl font-extrabold text-[#243b30] m-0">Theo dõi đơn hàng #{{ order_id | default('ORD-2026-088') }}</h1>
             <p class="text-xs text-[#819087] mt-1">Đặt lúc 11:42 • Thanh toán: VNPay (Success) • Dự kiến giao: <b>12:05 – 12:15</b></p>
         </div>
         <span class="inline-flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#146345] px-4 py-2 rounded-full text-xs font-bold">

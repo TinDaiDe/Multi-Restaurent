@@ -1,8 +1,10 @@
+from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.templating import Jinja2Templates
 
 router = APIRouter()
-templates = Jinja2Templates(directory="public/templates")
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "public" / "templates"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
 @router.get("/")
@@ -27,7 +29,7 @@ async def restaurant_menu(request: Request, restaurant_id: int):
 async def cart(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="components/cart_drawer.html",
+        name="customer/cart.html",
         context={},
     )
 
