@@ -56,6 +56,64 @@ LIVE_ORDERS: Dict[str, OrderAggregate] = {
 
 MENU_AVAILABILITY: Dict[int, bool] = {1: True, 2: True, 3: False, 4: True}
 
+MERCHANT_CATEGORIES: List[dict] = [
+    {"id": 1, "name": "Cơm chính", "slug": "com-chinh", "dish_count": 2},
+    {"id": 2, "name": "Món mặn & Canh", "slug": "mon-man-canh", "dish_count": 1},
+    {"id": 3, "name": "Thức uống", "slug": "thuc-uong", "dish_count": 1},
+]
+
+MERCHANT_DISHES: Dict[int, dict] = {
+    1: {
+        "id": 1,
+        "name": "Cơm gà nướng mật ong",
+        "category": "Cơm chính",
+        "price": 59000,
+        "image_url": "https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=600&q=80",
+        "toppings": [{"name": "Trứng ốp la", "price": 10000}, {"name": "Thêm đùi gà", "price": 25000}],
+        "is_available": True,
+    },
+    2: {
+        "id": 2,
+        "name": "Cơm cá hồi áp chảo sốt chanh",
+        "category": "Cơm chính",
+        "price": 89000,
+        "image_url": "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=600&q=80",
+        "toppings": [{"name": "Sốt chanh dây thêm", "price": 8000}],
+        "is_available": True,
+    },
+    3: {
+        "id": 3,
+        "name": "Cơm bò lúc lắc tiêu xanh",
+        "category": "Cơm chính",
+        "price": 75000,
+        "image_url": "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=600&q=80",
+        "toppings": [{"name": "Phô mai đút lò", "price": 15000}],
+        "is_available": False,
+    },
+    4: {
+        "id": 4,
+        "name": "Trà đào cam sả hạt chia",
+        "category": "Thức uống",
+        "price": 35000,
+        "image_url": "https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=600&q=80",
+        "toppings": [{"name": "Thêm đào miếng", "price": 10000}],
+        "is_available": True,
+    },
+}
+
+MERCHANT_PROFILE: dict = {
+    "restaurant_id": 1,
+    "name": "Bếp Nhà Lá — Cơm Văn Phòng & Healthy",
+    "phone": "0909 123 456",
+    "address": "19 Nguyễn Hữu Thọ, Phường Tân Phong, Quận 7, TP.HCM",
+    "latitude": 10.7326,
+    "longitude": 106.6998,
+    "open_time": "07:00",
+    "close_time": "21:30",
+    "is_accepting_orders": True,
+    "prep_time_minutes": 15,
+}
+
 COMPLETED_ORDERS_HISTORY = [
     {"order_code": "#ORD-2026-085", "time": "11:20 • 06/11/2026", "date": "2026-11-06", "shift": "morning", "items": "2x Cơm gà nướng mật ong", "driver": "Lê Hoàng Nam", "subtotal": 118000, "status": "DELIVERED"},
     {"order_code": "#ORD-2026-082", "time": "10:45 • 06/11/2026", "date": "2026-11-06", "shift": "morning", "items": "1x Cơm cá hồi áp chảo, 1x Trà đào", "driver": "Phạm Quốc Bảo", "subtotal": 124000, "status": "DELIVERED"},
@@ -67,6 +125,46 @@ COMPLETED_ORDERS_HISTORY = [
 class OrderTransitionPayload(BaseModel):
     target_status: str
     reason: Optional[str] = None
+
+
+class MerchantOrderStatusPayload(BaseModel):
+    status: str
+    reason: Optional[str] = None
+
+
+class MerchantCategoryPayload(BaseModel):
+    name: str
+    slug: Optional[str] = None
+
+
+class MerchantDishPayload(BaseModel):
+    name: str
+    category: str = "Cơm chính"
+    price: int
+    image_url: Optional[str] = None
+    toppings: List[dict] = []
+    is_available: bool = True
+
+
+class MerchantDishUpdatePayload(BaseModel):
+    name: Optional[str] = None
+    category: Optional[str] = None
+    price: Optional[int] = None
+    image_url: Optional[str] = None
+    toppings: Optional[List[dict]] = None
+    is_available: Optional[bool] = None
+
+
+class MerchantProfileUpdatePayload(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    open_time: Optional[str] = None
+    close_time: Optional[str] = None
+    is_accepting_orders: Optional[bool] = None
+    prep_time_minutes: Optional[int] = None
 
 
 class DishAvailabilityPayload(BaseModel):
@@ -239,3 +337,181 @@ async def get_revenue_summary(date_filter: str = "all", shift: str = "all"):
         "net_payout": net,
         "orders": rows,
     }
+
+
+# ==============================================================================
+# CHUẨN HÓA 11 RESTFUL API PHÂN HỆ NHÀ HÀNG (MERCHANT API v1 — STT 22 ĐẾN STT 32)
+# ==============================================================================
+
+# STT 22: GET /api/v1/merchant/orders — Bảng đơn hàng trực tiếp (Pending, Preparing, Ready)
+@router.get("/api/v1/merchant/orders")
+async def get_merchant_live_orders(status: Optional[str] = None):
+    orders_list = []
+    for code, agg in LIVE_ORDERS.items():
+        if status and agg.status.value != status.upper():
+            continue
+        orders_list.append({
+            "order_code": code,
+            "customer_id": agg.customer_id,
+            "restaurant_id": agg.restaurant_id,
+            "driver_id": agg.driver_id,
+            "total_amount": agg.total_amount,
+            "status": agg.status.value,
+            "reject_or_cancel_reason": agg.reject_or_cancel_reason,
+        })
+    return {
+        "ok": True,
+        "total": len(orders_list),
+        "orders": orders_list,
+    }
+
+
+# STT 23: PATCH /api/v1/merchant/orders/{order_id}/status — Nhận / Từ chối đơn hàng
+@router.patch("/api/v1/merchant/orders/{order_id}/status")
+async def update_merchant_order_status(order_id: str, payload: MerchantOrderStatusPayload):
+    status_map = {
+        "ACCEPTED": OrderStatus.PREPARING.value,
+        "PREPARING": OrderStatus.PREPARING.value,
+        "REJECTED": OrderStatus.REJECTED.value,
+        "CANCELLED": OrderStatus.CANCELLED.value,
+        "READY_FOR_PICKUP": OrderStatus.READY_FOR_PICKUP.value,
+    }
+    raw_status = payload.status.strip().upper()
+    mapped_target = status_map.get(raw_status, raw_status)
+    return await transition_restaurant_order(
+        order_code=order_id,
+        payload=OrderTransitionPayload(target_status=mapped_target, reason=payload.reason),
+    )
+
+
+# STT 24: POST /api/v1/merchant/orders/{order_id}/ready — Cập nhật hoàn tất chế biến (READY_FOR_PICKUP)
+@router.post("/api/v1/merchant/orders/{order_id}/ready")
+async def mark_merchant_order_ready(order_id: str):
+    return await transition_restaurant_order(
+        order_code=order_id,
+        payload=OrderTransitionPayload(target_status=OrderStatus.READY_FOR_PICKUP.value),
+    )
+
+
+# STT 25: GET & POST /api/v1/merchant/categories — Quản lý danh mục món
+@router.get("/api/v1/merchant/categories")
+async def list_merchant_categories():
+    return {
+        "ok": True,
+        "total": len(MERCHANT_CATEGORIES),
+        "categories": MERCHANT_CATEGORIES,
+    }
+
+
+@router.post("/api/v1/merchant/categories", status_code=201)
+async def create_merchant_category(payload: MerchantCategoryPayload):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Tên danh mục không được để trống.")
+    slug = payload.slug or name.lower().replace(" ", "-")
+    new_cat = {
+        "id": len(MERCHANT_CATEGORIES) + 1,
+        "name": name,
+        "slug": slug,
+        "dish_count": 0,
+    }
+    MERCHANT_CATEGORIES.append(new_cat)
+    return {"ok": True, "category": new_cat}
+
+
+# STT 26: GET /api/v1/merchant/dishes — Danh sách thực đơn quán
+@router.get("/api/v1/merchant/dishes")
+async def list_merchant_dishes(category: Optional[str] = None):
+    dishes = []
+    for dish_id, dish in MERCHANT_DISHES.items():
+        merged = {**dish, "is_available": MENU_AVAILABILITY.get(dish_id, dish.get("is_available", True))}
+        if category and merged["category"].lower() != category.strip().lower():
+            continue
+        dishes.append(merged)
+    return {
+        "ok": True,
+        "total": len(dishes),
+        "dishes": dishes,
+    }
+
+
+# STT 27: POST /api/v1/merchant/dishes — Thêm món ăn mới
+@router.post("/api/v1/merchant/dishes", status_code=201)
+async def create_merchant_dish(payload: MerchantDishPayload):
+    if payload.price <= 0:
+        raise HTTPException(status_code=400, detail="Giá bán món ăn phải lớn hơn 0.")
+    next_id = max(MERCHANT_DISHES.keys(), default=0) + 1
+    new_dish = {
+        "id": next_id,
+        "name": payload.name.strip(),
+        "category": payload.category.strip(),
+        "price": payload.price,
+        "image_url": payload.image_url or "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80",
+        "toppings": payload.toppings,
+        "is_available": payload.is_available,
+    }
+    MERCHANT_DISHES[next_id] = new_dish
+    MENU_AVAILABILITY[next_id] = payload.is_available
+    return {"ok": True, "dish": new_dish}
+
+
+# STT 28: PUT /api/v1/merchant/dishes/{dish_id} — Cập nhật món / Topping
+@router.put("/api/v1/merchant/dishes/{dish_id}")
+async def update_merchant_dish(dish_id: int, payload: MerchantDishUpdatePayload):
+    if dish_id not in MERCHANT_DISHES:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy món ăn ID={dish_id}.")
+    dish = MERCHANT_DISHES[dish_id]
+    if payload.name is not None:
+        dish["name"] = payload.name.strip()
+    if payload.category is not None:
+        dish["category"] = payload.category.strip()
+    if payload.price is not None:
+        if payload.price <= 0:
+            raise HTTPException(status_code=400, detail="Giá bán phải lớn hơn 0.")
+        dish["price"] = payload.price
+    if payload.image_url is not None:
+        dish["image_url"] = payload.image_url
+    if payload.toppings is not None:
+        dish["toppings"] = payload.toppings
+    if payload.is_available is not None:
+        dish["is_available"] = payload.is_available
+        MENU_AVAILABILITY[dish_id] = payload.is_available
+    return {"ok": True, "dish": dish}
+
+
+# STT 29: PATCH /api/v1/merchant/dishes/{dish_id}/availability — Bật/Tắt trạng thái còn món
+@router.patch("/api/v1/merchant/dishes/{dish_id}/availability")
+async def patch_merchant_dish_availability(dish_id: int, payload: DishAvailabilityPayload):
+    if dish_id in MERCHANT_DISHES:
+        MERCHANT_DISHES[dish_id]["is_available"] = payload.is_available
+    return await toggle_menu_availability(item_id=dish_id, payload=payload)
+
+
+# STT 30: DELETE /api/v1/merchant/dishes/{dish_id} — Xóa món khỏi thực đơn
+@router.delete("/api/v1/merchant/dishes/{dish_id}")
+async def delete_merchant_dish(dish_id: int):
+    if dish_id not in MERCHANT_DISHES:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy món ăn ID={dish_id}.")
+    removed = MERCHANT_DISHES.pop(dish_id)
+    MENU_AVAILABILITY.pop(dish_id, None)
+    return {"ok": True, "deleted_id": dish_id, "dish": removed}
+
+
+# STT 31: GET & PUT /api/v1/merchant/profile — Cấu hình quán & giờ mở cửa
+@router.get("/api/v1/merchant/profile")
+async def get_merchant_profile():
+    return {"ok": True, "profile": MERCHANT_PROFILE}
+
+
+@router.put("/api/v1/merchant/profile")
+async def update_merchant_profile(payload: MerchantProfileUpdatePayload):
+    updates = payload.model_dump(exclude_none=True)
+    MERCHANT_PROFILE.update(updates)
+    return {"ok": True, "profile": MERCHANT_PROFILE}
+
+
+# STT 32: GET /api/v1/merchant/analytics/revenue — Doanh thu & Lịch sử bán lẻ
+@router.get("/api/v1/merchant/analytics/revenue")
+async def get_merchant_analytics_revenue(date_filter: str = "all", shift: str = "all"):
+    return await get_revenue_summary(date_filter=date_filter, shift=shift)
+
