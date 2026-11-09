@@ -1,6 +1,7 @@
-"""Cấu hình kết nối Cơ sở dữ liệu PostgreSQL + PostGIS (SQLAlchemy ORM).
+"""Cấu hình kết nối Cơ sở dữ liệu PostgreSQL + PostGIS sử dụng SQLAlchemy ORM.
 
-Đóng vai trò 'Kẻ thông ngôn kho dữ liệu' giữa các Python Object và CSDL Quan hệ.
+Module này thiết lập Engine kết nối, quản lý phiên làm việc (Session)
+và cung cấp dependency get_db cho các API endpoints.
 """
 import os
 from pathlib import Path

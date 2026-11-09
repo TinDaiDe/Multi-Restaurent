@@ -1,7 +1,7 @@
 """Khai báo các ORM Models (SQLAlchemy) tương ứng với Database Schema.
 
-Định nghĩa các Class thực thể (User, Restaurant, Driver, Menu, FoodItem)
-đóng vai trò 'Kẻ thông ngôn kho dữ liệu' theo chuẩn nghiệp vụ của dự án.
+Định nghĩa các lớp thực thể (User, Restaurant, Driver, Menu, FoodItem)
+ánh xạ trực tiếp tới các bảng dữ liệu trong cơ sở dữ liệu PostgreSQL.
 """
 from datetime import datetime, time
 from enum import Enum as PyEnum
