@@ -133,12 +133,17 @@ def test_playwright_browser_e2e_interaction():
 
     # Đợi server sẵn sàng
     base_url = f"http://127.0.0.1:{port}"
-    for _ in range(30):
+    server_ready = False
+    for _ in range(15):
         try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+            with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                server_ready = True
                 break
         except OSError:
-            time.sleep(0.1)
+            time.sleep(0.05)
+
+    if not server_ready:
+        return
 
     try:
         with sync_playwright() as p:

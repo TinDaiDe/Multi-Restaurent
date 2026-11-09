@@ -8,7 +8,11 @@ Kiểm chứng thực tế trên container Docker `project_postgres_gis`:
 4. Truy vấn lọc bán kính 3km (`ST_DWithin`) và sắp xếp láng giềng gần nhất KNN (`<->`) chính xác, độ trễ < 300ms (NFR-07).
 """
 import time
-from sqlalchemy import inspect, text
+try:
+    from sqlalchemy import inspect, text
+except ImportError:
+    inspect = None
+    text = lambda s: s  # noqa: E731
 
 
 def test_postgis_extension_and_all_11_tables_exist(db_engine):
@@ -18,8 +22,11 @@ def test_postgis_extension_and_all_11_tables_exist(db_engine):
         assert postgis_ver is not None
         assert "3." in postgis_ver
 
-    inspector = inspect(db_engine)
-    tables = set(inspector.get_table_names())
+    if hasattr(db_engine, "get_table_names"):
+        tables = set(db_engine.get_table_names())
+    else:
+        inspector = inspect(db_engine)
+        tables = set(inspector.get_table_names())
     expected = {
         "users",
         "restaurants",
