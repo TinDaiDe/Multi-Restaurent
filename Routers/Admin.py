@@ -1,8 +1,10 @@
+from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.templating import Jinja2Templates
 
 router = APIRouter()
-templates = Jinja2Templates(directory="public/templates")
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "public" / "templates"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
 @router.get("/admin/dashboard")
@@ -45,7 +47,7 @@ async def dispatch_monitor(request: Request):
 async def billing_config(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="admin/billing-config.html",
+        name="admin/billing_config.html",
         context={},
     )
 
@@ -54,6 +56,6 @@ async def billing_config(request: Request):
 async def audit_logs(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="modals/modal_audit_logs.html",
+        name="admin/audit_logs.html",
         context={},
     )

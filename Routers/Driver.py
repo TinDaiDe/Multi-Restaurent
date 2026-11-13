@@ -1,15 +1,17 @@
+from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.templating import Jinja2Templates
 
 router = APIRouter()
-templates = Jinja2Templates(directory="public/templates")
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "public" / "templates"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
 @router.get("/driver/order-board")
 async def order_board(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="driver/order-board.html",
+        name="driver/order_board.html",
         context={},
     )
 
@@ -18,7 +20,7 @@ async def order_board(request: Request):
 async def delivery_active(request: Request):
     return templates.TemplateResponse(
         request=request,
-        name="driver/delivery-active.html",
+        name="driver/delivery_active.html",
         context={},
     )
 

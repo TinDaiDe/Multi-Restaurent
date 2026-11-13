@@ -1,40 +1,54 @@
 {% extends "layouts/restaurant_layout.html" %}
 {% block title %}Lịch sử đơn & Doanh thu — Restaurant Portal{% endblock %}
 {% block content %}
-{# FR-12: Xem lịch sử đơn hàng và doanh thu của nhà hàng #}
-<div class="mb-6">
-    <div class="eyebrow">Quản lý Nhà hàng • FR-12 (Restaurant Reporting)</div>
-    <h1 class="text-2xl font-extrabold text-[#243b30] mt-1">Báo cáo Doanh thu & Lịch sử đơn hàng</h1>
-    <p class="text-xs text-[#819087]">Tổng hợp doanh thu ròng sau khi trừ chiết khấu nền tảng và thống kê hiệu suất phục vụ.</p>
+{# FR-12 & STT 34: Báo cáo doanh thu trong ngày/ca và Quản lý lịch sử đơn hoàn tất kèm bộ lọc #}
+<div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+    <div>
+        <div class="eyebrow">Quản lý Nhà hàng • FR-12 (Restaurant Reporting)</div>
+        <h1 class="text-2xl font-extrabold text-[#243b30] mt-1">Báo cáo Doanh thu & Lịch sử đơn hoàn tất</h1>
+        <p class="text-xs text-[#819087]">Tổng hợp doanh thu ròng sau khi trừ chiết khấu nền tảng (15%) và lọc đối soát theo ngày/ca phục vụ.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2.5 text-xs">
+        <select id="revenueDateFilter" class="rounded-xl border border-[#e3e8df] bg-white px-3.5 py-2 font-semibold text-[#243b30]">
+            <option value="all">📅 Tất cả thời gian</option>
+            <option value="2026-11-06">Hôm nay (06/11/2026)</option>
+            <option value="2026-11-05">Hôm qua (05/11/2026)</option>
+        </select>
+        <select id="revenueShiftFilter" class="rounded-xl border border-[#e3e8df] bg-white px-3.5 py-2 font-semibold text-[#243b30]">
+            <option value="all">🕒 Tất cả ca bán</option>
+            <option value="morning">Ca Sáng - Trưa (07:00 - 14:00)</option>
+            <option value="evening">Ca Chiều - Tối (14:00 - 21:30)</option>
+        </select>
+    </div>
 </div>
 
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
     <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
-        <div class="text-xs text-[#819087]">Doanh thu hôm nay</div>
-        <div class="text-2xl font-extrabold text-[#146345] mt-1">4.850.000đ</div>
-        <div class="text-[11px] text-emerald-700 mt-1">▲ +14.2% so với hôm qua</div>
+        <div class="text-xs text-[#819087]">Tổng tiền bán (Doanh thu gộp)</div>
+        <div id="kpiGrossRevenue" class="text-2xl font-extrabold text-[#146345] mt-1">715.000đ</div>
+        <div class="text-[11px] text-emerald-700 mt-1">▲ +14.2% so với kỳ trước</div>
     </div>
     <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
         <div class="text-xs text-[#819087]">Số đơn hoàn tất</div>
-        <div class="text-2xl font-extrabold text-[#243b30] mt-1">42 đơn</div>
-        <div class="text-[11px] text-[#819087] mt-1">Tỷ lệ nhận đơn: 97.6%</div>
+        <div id="kpiCompletedCount" class="text-2xl font-extrabold text-[#243b30] mt-1">4 đơn</div>
+        <div class="text-[11px] text-[#819087] mt-1">Tỷ lệ hoàn tất: 97.6%</div>
     </div>
     <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
         <div class="text-xs text-[#819087]">Chiết khấu sàn (15%)</div>
-        <div class="text-2xl font-extrabold text-[#b48a28] mt-1">727.500đ</div>
-        <div class="text-[11px] text-[#819087] mt-1">Theo cấu hình FR-22</div>
+        <div id="kpiCommissionAmount" class="text-2xl font-extrabold text-[#b48a28] mt-1">107.250đ</div>
+        <div class="text-[11px] text-[#819087] mt-1">Theo cấu hình biểu phí FR-22</div>
     </div>
     <div class="rounded-2xl border border-[#e3e8df] bg-white p-5">
-        <div class="text-xs text-[#819087]">Thực nhận dự kiến</div>
-        <div class="text-2xl font-extrabold text-[#243b30] mt-1">4.122.500đ</div>
-        <div class="text-[11px] text-[#146345] mt-1">Đã đối soát PaymentTransaction</div>
+        <div class="text-xs text-[#819087]">Thực nhận ròng (Net Payout)</div>
+        <div id="kpiNetPayout" class="text-2xl font-extrabold text-[#243b30] mt-1">607.750đ</div>
+        <div class="text-[11px] text-[#146345] mt-1">Đã đối soát Ví Nhà hàng</div>
     </div>
 </div>
 
 <div class="rounded-2xl border border-[#e3e8df] bg-white overflow-hidden">
     <div class="p-4 border-b border-[#e3e8df] flex justify-between items-center">
-        <h2 class="text-sm font-bold text-[#243b30] m-0">Lịch sử đơn hàng hoàn tất gần đây</h2>
-        <span class="text-xs text-[#819087]">Hiển thị 3 đơn mới nhất</span>
+        <h2 class="text-sm font-bold text-[#243b30] m-0">Lịch sử đơn hàng hoàn tất</h2>
+        <span id="revenueShowingCount" class="text-xs text-[#819087]">Hiển thị 4 đơn khớp bộ lọc</span>
     </div>
     <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse text-xs">
@@ -48,10 +62,10 @@
                     <th class="p-3.5">Trạng thái</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-[#edf0e9]">
+            <tbody id="revenueHistoryTableBody" class="divide-y divide-[#edf0e9]">
                 <tr>
                     <td class="p-3.5 font-bold whitespace-nowrap">#ORD-2026-085</td>
-                    <td class="p-3.5 whitespace-nowrap">11:20 • 29/10/2026</td>
+                    <td class="p-3.5 whitespace-nowrap">11:20 • 06/11/2026</td>
                     <td class="p-3.5">2x Cơm gà nướng mật ong</td>
                     <td class="p-3.5 whitespace-nowrap">Lê Hoàng Nam</td>
                     <td class="p-3.5 font-bold text-[#b48a28] whitespace-nowrap">118.000đ</td>
@@ -59,10 +73,26 @@
                 </tr>
                 <tr>
                     <td class="p-3.5 font-bold whitespace-nowrap">#ORD-2026-082</td>
-                    <td class="p-3.5 whitespace-nowrap">10:45 • 29/10/2026</td>
+                    <td class="p-3.5 whitespace-nowrap">10:45 • 06/11/2026</td>
                     <td class="p-3.5">1x Cơm cá hồi áp chảo, 1x Trà đào</td>
                     <td class="p-3.5 whitespace-nowrap">Phạm Quốc Bảo</td>
                     <td class="p-3.5 font-bold text-[#b48a28] whitespace-nowrap">124.000đ</td>
+                    <td class="p-3.5 whitespace-nowrap"><span class="bg-emerald-50 text-[#146345] font-bold px-2.5 py-1 rounded">DELIVERED</span></td>
+                </tr>
+                <tr>
+                    <td class="p-3.5 font-bold whitespace-nowrap">#ORD-2026-079</td>
+                    <td class="p-3.5 whitespace-nowrap">18:30 • 06/11/2026</td>
+                    <td class="p-3.5">3x Cơm bò lúc lắc tiêu xanh, 2x Trà đào</td>
+                    <td class="p-3.5 whitespace-nowrap">Trần Văn Bình</td>
+                    <td class="p-3.5 font-bold text-[#b48a28] whitespace-nowrap">295.000đ</td>
+                    <td class="p-3.5 whitespace-nowrap"><span class="bg-emerald-50 text-[#146345] font-bold px-2.5 py-1 rounded">DELIVERED</span></td>
+                </tr>
+                <tr>
+                    <td class="p-3.5 font-bold whitespace-nowrap">#ORD-2026-071</td>
+                    <td class="p-3.5 whitespace-nowrap">19:15 • 05/11/2026</td>
+                    <td class="p-3.5">2x Cơm cá hồi áp chảo sốt chanh</td>
+                    <td class="p-3.5 whitespace-nowrap">Lê Hoàng Nam</td>
+                    <td class="p-3.5 font-bold text-[#b48a28] whitespace-nowrap">178.000đ</td>
                     <td class="p-3.5 whitespace-nowrap"><span class="bg-emerald-50 text-[#146345] font-bold px-2.5 py-1 rounded">DELIVERED</span></td>
                 </tr>
             </tbody>
