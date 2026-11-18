@@ -1,0 +1,144 @@
+"""Real PostgreSQL sessions/threads; no mocked locking or wallet writes."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from decimal import Decimal
+from threading import Barrier
+from uuid import uuid4
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import sessionmaker
+
+from app.model.entities import (Delivery, DeliveryStatus, Driver, Order, OrderStatus, Payment, PaymentMethod,
+                                PaymentStatus, User, UserRole, Wallet, WalletOwner, WalletTransaction, WalletTxType, utcnow)
+from app.model.operations import DriverOffer
+from app.services.driver import respond, complete
+from app.services.admin import cancel_order
+
+
+def context(engine, *, assigned=False, prepaid=False):
+    factory = sessionmaker(bind=engine)
+    with factory() as db:
+        people = []
+        for role in (UserRole.CUSTOMER, UserRole.DRIVER, UserRole.DRIVER):
+            suffix = uuid4().hex[:10]
+            person = User(full_name="Concurrent " + suffix, email=suffix + "@example.com", phone="07" + str(int(suffix, 16))[:12],
+                          password_hash="-", role=role)
+            db.add(person)
+            db.flush()
+            people.append(person.id)
+        driver_ids = []
+        for user_id in people[1:]:
+            driver = Driver(user_id=user_id, license_plate="race-test", is_online=True, is_busy=False,
+                            current_latitude=10.778921, current_longitude=106.691405, last_active_at=utcnow())
+            db.add(driver)
+            db.flush()
+            driver_ids.append(driver.id)
+            db.add(Wallet(user_id=user_id, owner_type=WalletOwner.DRIVER, balance=1000000,
+                          locked_balance=51500 if assigned and user_id == people[1] and not prepaid else 0))
+        order = Order(order_code="RACE-" + uuid4().hex[:20], customer_id=people[0], restaurant_id=1,
+                      driver_id=driver_ids[0] if assigned else None,
+                      status=OrderStatus.DELIVERING if assigned else OrderStatus.READY_FOR_PICKUP,
+                      payment_method=PaymentMethod.VNPAY if prepaid else PaymentMethod.COD,
+                      payment_status=PaymentStatus.PAID if prepaid else PaymentStatus.UNPAID,
+                      subtotal_amount=50000, delivery_fee=15000, discount_amount=0, total_amount=65000,
+                      restaurant_commission_rate=Decimal(".15"), driver_commission_rate=Decimal(".10"),
+                      delivery_address="Race test address", delivery_latitude=10.778921, delivery_longitude=106.691405)
+        db.add(order)
+        db.flush()
+        order_id = order.id
+        db.add(Delivery(order_id=order_id, driver_id=driver_ids[0] if assigned else None,
+                        status=DeliveryStatus.PICKED_UP if assigned else DeliveryStatus.BROADCASTING,
+                        shipping_fee=15000, driver_net_earning=13500,
+                        assigned_at=utcnow() if assigned else None, arrived_at_store_at=utcnow() if assigned else None,
+                        picked_up_at=utcnow() if assigned else None, cod_reserved_amount=51500 if assigned and not prepaid else 0))
+        db.add(Payment(order_id=order_id, payer_id=people[0], transaction_ref="RACE-PAY-" + uuid4().hex,
+                       method=order.payment_method, status=order.payment_status, amount=65000))
+        for driver_id in driver_ids:
+            db.add(DriverOffer(order_id=order_id, driver_id=driver_id, status="OFFERED", expires_at=utcnow() + timedelta(seconds=30)))
+        db.commit()
+    return factory, people, driver_ids, order_id
+
+
+def parallel(calls):
+    barrier = Barrier(len(calls))
+    def invoke(call):
+        barrier.wait(timeout=10)
+        return call()
+    with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+        return list(pool.map(invoke, calls))
+
+
+def test_two_drivers_cannot_both_accept_same_order(engine):
+    factory, people, driver_ids, order_id = context(engine)
+    def attempt(user_id):
+        def call():
+            with factory() as db:
+                try:
+                    respond(db, db.get(User, user_id), order_id, "ACCEPT")
+                    return "ACCEPTED"
+                except HTTPException as exc:
+                    db.rollback()
+                    return exc.status_code
+        return call
+    assert sorted(parallel([attempt(people[1]), attempt(people[2])]), key=str) == [409, "ACCEPTED"]
+    with factory() as db:
+        order = db.get(Order, order_id)
+        assert order.driver_id in driver_ids
+        assert db.scalar(select(func.count()).select_from(DriverOffer).where(DriverOffer.order_id == order_id, DriverOffer.status == "ACCEPTED")) == 1
+        assert sum(db.scalars(select(Wallet.locked_balance).where(Wallet.user_id.in_(people[1:])))) == 51500
+
+
+def test_parallel_completion_settles_once(engine):
+    factory, people, _, order_id = context(engine, assigned=True)
+    def call():
+        with factory() as db:
+            return complete(db, db.get(User, people[1]), order_id, cod_collected=True)["idempotent"]
+    assert sorted(parallel([call, call])) == [False, True]
+    with factory() as db:
+        wallet = db.scalar(select(Wallet).where(Wallet.user_id == people[1]))
+        assert wallet.balance == 948500 and wallet.locked_balance == 0
+        assert db.scalar(select(func.count()).select_from(WalletTransaction).where(WalletTransaction.order_id == order_id)) == 3
+        assert db.get(Order, order_id).status == OrderStatus.COMPLETED
+
+
+def test_parallel_admin_refunds_credit_once(engine):
+    factory, people, _, order_id = context(engine, prepaid=True)
+    def call():
+        with factory() as db:
+            return cancel_order(db, db.get(User, 1), order_id, "Concurrent refund test")["idempotent"]
+    assert sorted(parallel([call, call])) == [False, True]
+    with factory() as db:
+        wallet = db.scalar(select(Wallet).where(Wallet.user_id == people[0]))
+        assert wallet.balance == 65000
+        assert db.scalar(select(func.count()).select_from(WalletTransaction).where(WalletTransaction.order_id == order_id,
+                          WalletTransaction.tx_type == WalletTxType.REFUND)) == 1
+
+
+def test_admin_cancel_racing_delivery_keeps_one_financial_outcome(engine):
+    factory, people, _, order_id = context(engine, assigned=True)
+    def operation(kind):
+        def call():
+            with factory() as db:
+                try:
+                    if kind == "complete":
+                        complete(db, db.get(User, people[1]), order_id, cod_collected=True)
+                    else:
+                        cancel_order(db, db.get(User, 1), order_id, "Race with driver completion")
+                    return kind
+                except HTTPException as exc:
+                    db.rollback()
+                    return exc.status_code
+        return call
+    results = parallel([operation("complete"), operation("cancel")])
+    assert results.count(409) == 1
+    with factory() as db:
+        order = db.get(Order, order_id)
+        wallet = db.scalar(select(Wallet).where(Wallet.user_id == people[1]))
+        assert wallet.locked_balance == 0
+        postings = db.scalar(select(func.count()).select_from(WalletTransaction).where(WalletTransaction.order_id == order_id))
+        if order.status == OrderStatus.COMPLETED:
+            assert wallet.balance == 948500 and postings == 3
+        else:
+            assert order.status == OrderStatus.CANCELLED
+            assert wallet.balance == 1000000 and postings == 0

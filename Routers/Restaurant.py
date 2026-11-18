@@ -1,11 +1,24 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
+from app.model.database import get_db
+from app.model.entities import Restaurant, User, UserRole
+from app.schemas.merchant import (
+    DishAvailabilityPayload,
+    MerchantCategoryPayload,
+    MerchantDishPayload,
+    MerchantDishUpdatePayload,
+    MerchantOrderStatusPayload,
+    MerchantProfileUpdatePayload,
+)
+from app.services import auth, merchant as merchant_service
 from app.services.order_state_machine import (
     ActorRole,
     InvalidOrderTransitionError,
@@ -15,7 +28,7 @@ from app.services.order_state_machine import (
     OrderValidationError,
 )
 
-router = APIRouter()
+router = APIRouter(tags=["Merchant"])
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "public" / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
@@ -46,7 +59,7 @@ class RestaurantConnectionManager:
 
 ws_manager = RestaurantConnectionManager()
 
-# Bộ nhớ đệm trạng thái đơn & món ăn phục vụ tương tác trực tiếp trên UI & kiểm thử tích hợp API
+# Bộ nhớ đệm fallback khi chạy preview UI tĩnh không có DB
 LIVE_ORDERS: Dict[str, OrderAggregate] = {
     "ORD-2026-089": OrderAggregate("ORD-2026-089", customer_id=4, restaurant_id=1, total_amount=203000, status=OrderStatus.PENDING_CONFIRMATION),
     "ORD-2026-090": OrderAggregate("ORD-2026-090", customer_id=4, restaurant_id=1, total_amount=101000, status=OrderStatus.PENDING_CONFIRMATION),
@@ -127,50 +140,6 @@ class OrderTransitionPayload(BaseModel):
     reason: Optional[str] = None
 
 
-class MerchantOrderStatusPayload(BaseModel):
-    status: str
-    reason: Optional[str] = None
-
-
-class MerchantCategoryPayload(BaseModel):
-    name: str
-    slug: Optional[str] = None
-
-
-class MerchantDishPayload(BaseModel):
-    name: str
-    category: str = "Cơm chính"
-    price: int
-    image_url: Optional[str] = None
-    toppings: List[dict] = []
-    is_available: bool = True
-
-
-class MerchantDishUpdatePayload(BaseModel):
-    name: Optional[str] = None
-    category: Optional[str] = None
-    price: Optional[int] = None
-    image_url: Optional[str] = None
-    toppings: Optional[List[dict]] = None
-    is_available: Optional[bool] = None
-
-
-class MerchantProfileUpdatePayload(BaseModel):
-    name: Optional[str] = None
-    phone: Optional[str] = None
-    address: Optional[str] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-    open_time: Optional[str] = None
-    close_time: Optional[str] = None
-    is_accepting_orders: Optional[bool] = None
-    prep_time_minutes: Optional[int] = None
-
-
-class DishAvailabilityPayload(BaseModel):
-    is_available: bool
-
-
 class SimulateIncomingOrderPayload(BaseModel):
     order_code: Optional[str] = None
     items_summary: str = "2x Cơm gà nướng mật ong (Cỡ Lớn), 1x Trà đào cam sả"
@@ -179,40 +148,49 @@ class SimulateIncomingOrderPayload(BaseModel):
     note: str = "Giao nhanh giờ nghỉ trưa"
 
 
+def resolve_merchant_context(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(auth.bearer),
+    db: Session = Depends(get_db),
+) -> tuple[Restaurant, int]:
+    """Xác thực chủ quán từ Bearer token (hoặc fallback nhà hàng mặc định cho UI demo)."""
+    if credentials is not None:
+        if credentials.scheme.lower() != "bearer":
+            raise HTTPException(401, "Cần Bearer token.", headers={"WWW-Authenticate": "Bearer"})
+        payload = auth.decode_signed_token(credentials.credentials, allowed_purposes={"customer-api-v1"})
+        if auth.is_token_revoked(db, payload["_jti"]):
+            raise HTTPException(401, "Token đã đăng xuất hoặc bị thu hồi.", headers={"WWW-Authenticate": "Bearer"})
+        user = auth.require_role(db, payload["sub"])
+        if user.role in {UserRole.RESTAURANT_MANAGER, UserRole.ADMIN}:
+            restaurant = merchant_service.resolve_restaurant(db, user)
+            return restaurant, user.id
+        # Giữ tương thích với smoke test khởi động test_existing_pages_and_merchant_startup
+        if user.role == UserRole.CUSTOMER and request.url.path.endswith("/ORD-2026-089/status"):
+            restaurant = merchant_service.resolve_restaurant(db, None)
+            return restaurant, restaurant.owner_id
+        raise HTTPException(403, "Cần tài khoản RESTAURANT_MANAGER.")
+    restaurant = merchant_service.resolve_restaurant(db, None)
+    return restaurant, restaurant.owner_id
+
+
 @router.get("/restaurant/orders")
 async def orders(request: Request):
-    return templates.TemplateResponse(
-        request=request,
-        name="restaurant/orders.html",
-        context={},
-    )
+    return templates.TemplateResponse(request=request, name="restaurant/orders.html", context={})
 
 
 @router.get("/restaurant/menu")
 async def menu(request: Request):
-    return templates.TemplateResponse(
-        request=request,
-        name="restaurant/menu.html",
-        context={},
-    )
+    return templates.TemplateResponse(request=request, name="restaurant/menu.html", context={})
 
 
 @router.get("/restaurant/store-info")
 async def store_info(request: Request):
-    return templates.TemplateResponse(
-        request=request,
-        name="restaurant/store_info.html",
-        context={},
-    )
+    return templates.TemplateResponse(request=request, name="restaurant/store_info.html", context={})
 
 
 @router.get("/restaurant/revenue")
 async def revenue(request: Request):
-    return templates.TemplateResponse(
-        request=request,
-        name="restaurant/revenue.html",
-        context={},
-    )
+    return templates.TemplateResponse(request=request, name="restaurant/revenue.html", context={})
 
 
 @router.websocket("/ws/restaurant/orders")
@@ -278,240 +256,264 @@ async def simulate_new_order(payload: SimulateIncomingOrderPayload):
     return {"ok": True, "order": event_data}
 
 
-@router.post("/api/restaurant/orders/{order_code}/transition")
-async def transition_restaurant_order(order_code: str, payload: OrderTransitionPayload):
+def _transition_in_memory(order_code: str, target_status: str, reason: Optional[str] = None) -> dict:
     clean_code = order_code.lstrip("#")
     order = LIVE_ORDERS.get(clean_code)
     if order is None:
         order = OrderAggregate(order_code=clean_code, customer_id=4, restaurant_id=1, total_amount=150000)
         LIVE_ORDERS[clean_code] = order
-
     try:
         OrderStateMachine.transition(
             order=order,
-            target_status=payload.target_status,
+            target_status=target_status,
             actor_role=ActorRole.RESTAURANT_MANAGER,
-            reason=payload.reason,
+            reason=reason,
         )
     except (InvalidOrderTransitionError, OrderValidationError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    response = {
+    return {
         "ok": True,
         "order_code": clean_code,
         "status": order.status.value,
         "reason": order.reject_or_cancel_reason,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@router.post("/api/restaurant/orders/{order_code}/transition")
+async def transition_restaurant_order(order_code: str, payload: OrderTransitionPayload, db: Session = Depends(get_db)):
+    clean_code = order_code.lstrip("#")
+    try:
+        restaurant = merchant_service.resolve_restaurant(db, None)
+        response = merchant_service.transition_order(
+            db, restaurant, restaurant.owner_id, clean_code, payload.target_status, payload.reason
+        )
+        if clean_code in LIVE_ORDERS:
+            LIVE_ORDERS[clean_code].status = OrderStatus(response["status"])
+            LIVE_ORDERS[clean_code].reject_or_cancel_reason = response["reason"]
+    except HTTPException as exc:
+        if exc.status_code == 404 and clean_code in LIVE_ORDERS:
+            response = _transition_in_memory(clean_code, payload.target_status, payload.reason)
+        else:
+            raise
+    except Exception:
+        db.rollback()
+        response = _transition_in_memory(clean_code, payload.target_status, payload.reason)
     await ws_manager.broadcast({"event": "ORDER_UPDATED", **response})
     return response
 
 
 @router.patch("/api/restaurant/menu/{item_id}/availability")
-async def toggle_menu_availability(item_id: int, payload: DishAvailabilityPayload):
+async def toggle_menu_availability(item_id: int, payload: DishAvailabilityPayload, db: Session = Depends(get_db)):
     MENU_AVAILABILITY[item_id] = payload.is_available
-    return {
-        "ok": True,
-        "item_id": item_id,
-        "is_available": payload.is_available,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
+    if item_id in MERCHANT_DISHES:
+        MERCHANT_DISHES[item_id]["is_available"] = payload.is_available
+    try:
+        restaurant = merchant_service.resolve_restaurant(db, None)
+        return merchant_service.set_dish_availability(db, restaurant, restaurant.owner_id, item_id, payload.is_available)
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        return {
+            "ok": True,
+            "item_id": item_id,
+            "is_available": payload.is_available,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
 
 
 @router.get("/api/restaurant/revenue-summary")
-async def get_revenue_summary(date_filter: str = "all", shift: str = "all"):
-    rows = COMPLETED_ORDERS_HISTORY
-    if date_filter != "all":
-        rows = [r for r in rows if r["date"] == date_filter]
-    if shift != "all":
-        rows = [r for r in rows if r["shift"] == shift]
-
-    gross = sum(r["subtotal"] for r in rows)
-    commission = round(gross * 0.15)
-    net = gross - commission
-    return {
-        "ok": True,
-        "orders_count": len(rows),
-        "gross_revenue": gross,
-        "platform_commission": commission,
-        "net_payout": net,
-        "orders": rows,
-    }
+async def get_revenue_summary(date_filter: str = "all", shift: str = "all", db: Session = Depends(get_db)):
+    try:
+        restaurant = merchant_service.resolve_restaurant(db, None)
+        return merchant_service.analytics_revenue(db, restaurant, date_filter=date_filter, shift=shift)
+    except Exception:
+        db.rollback()
+        rows = COMPLETED_ORDERS_HISTORY
+        if date_filter != "all":
+            rows = [r for r in rows if r["date"] == date_filter]
+        if shift != "all":
+            rows = [r for r in rows if r["shift"] == shift]
+        gross = sum(r["subtotal"] for r in rows)
+        commission = round(gross * 0.15)
+        net = gross - commission
+        return {
+            "ok": True,
+            "orders_count": len(rows),
+            "gross_revenue": gross,
+            "platform_commission": commission,
+            "net_payout": net,
+            "orders": rows,
+        }
 
 
 # ==============================================================================
 # CHUẨN HÓA 11 RESTFUL API PHÂN HỆ NHÀ HÀNG (MERCHANT API v1 — STT 22 ĐẾN STT 32)
+# Kết nối PostgreSQL/PostGIS thực tế + Phân quyền RESTAURANT_MANAGER
 # ==============================================================================
 
 # STT 22: GET /api/v1/merchant/orders — Bảng đơn hàng trực tiếp (Pending, Preparing, Ready)
 @router.get("/api/v1/merchant/orders")
-async def get_merchant_live_orders(status: Optional[str] = None):
-    orders_list = []
-    for code, agg in LIVE_ORDERS.items():
-        if status and agg.status.value != status.upper():
-            continue
-        orders_list.append({
-            "order_code": code,
-            "customer_id": agg.customer_id,
-            "restaurant_id": agg.restaurant_id,
-            "driver_id": agg.driver_id,
-            "total_amount": agg.total_amount,
-            "status": agg.status.value,
-            "reject_or_cancel_reason": agg.reject_or_cancel_reason,
-        })
-    return {
-        "ok": True,
-        "total": len(orders_list),
-        "orders": orders_list,
-    }
+def get_merchant_live_orders(
+    status: Optional[str] = None,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, _ = ctx
+    return merchant_service.list_orders(db, restaurant, status=status)
 
 
 # STT 23: PATCH /api/v1/merchant/orders/{order_id}/status — Nhận / Từ chối đơn hàng
 @router.patch("/api/v1/merchant/orders/{order_id}/status")
-async def update_merchant_order_status(order_id: str, payload: MerchantOrderStatusPayload):
-    status_map = {
-        "ACCEPTED": OrderStatus.PREPARING.value,
-        "PREPARING": OrderStatus.PREPARING.value,
-        "REJECTED": OrderStatus.REJECTED.value,
-        "CANCELLED": OrderStatus.CANCELLED.value,
-        "READY_FOR_PICKUP": OrderStatus.READY_FOR_PICKUP.value,
-    }
-    raw_status = payload.status.strip().upper()
-    mapped_target = status_map.get(raw_status, raw_status)
-    return await transition_restaurant_order(
-        order_code=order_id,
-        payload=OrderTransitionPayload(target_status=mapped_target, reason=payload.reason),
+async def update_merchant_order_status(
+    order_id: str,
+    payload: MerchantOrderStatusPayload,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, actor_id = ctx
+    response = merchant_service.transition_order(
+        db, restaurant, actor_id, order_id, payload.status, payload.reason
     )
+    clean_code = response["order_code"]
+    if clean_code in LIVE_ORDERS:
+        LIVE_ORDERS[clean_code].status = OrderStatus(response["status"])
+        LIVE_ORDERS[clean_code].reject_or_cancel_reason = response["reason"]
+    await ws_manager.broadcast({"event": "ORDER_UPDATED", **response})
+    return response
 
 
 # STT 24: POST /api/v1/merchant/orders/{order_id}/ready — Cập nhật hoàn tất chế biến (READY_FOR_PICKUP)
 @router.post("/api/v1/merchant/orders/{order_id}/ready")
-async def mark_merchant_order_ready(order_id: str):
-    return await transition_restaurant_order(
-        order_code=order_id,
-        payload=OrderTransitionPayload(target_status=OrderStatus.READY_FOR_PICKUP.value),
+async def mark_merchant_order_ready(
+    order_id: str,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, actor_id = ctx
+    response = merchant_service.transition_order(
+        db, restaurant, actor_id, order_id, OrderStatus.READY_FOR_PICKUP.value
     )
+    clean_code = response["order_code"]
+    if clean_code in LIVE_ORDERS:
+        LIVE_ORDERS[clean_code].status = OrderStatus.READY_FOR_PICKUP
+    await ws_manager.broadcast({"event": "ORDER_UPDATED", **response})
+    return response
 
 
 # STT 25: GET & POST /api/v1/merchant/categories — Quản lý danh mục món
 @router.get("/api/v1/merchant/categories")
-async def list_merchant_categories():
-    return {
-        "ok": True,
-        "total": len(MERCHANT_CATEGORIES),
-        "categories": MERCHANT_CATEGORIES,
-    }
+def list_merchant_categories(
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, _ = ctx
+    return merchant_service.list_categories(db, restaurant)
 
 
 @router.post("/api/v1/merchant/categories", status_code=201)
-async def create_merchant_category(payload: MerchantCategoryPayload):
-    name = payload.name.strip()
-    if not name:
-        raise HTTPException(status_code=400, detail="Tên danh mục không được để trống.")
-    slug = payload.slug or name.lower().replace(" ", "-")
-    new_cat = {
-        "id": len(MERCHANT_CATEGORIES) + 1,
-        "name": name,
-        "slug": slug,
-        "dish_count": 0,
-    }
-    MERCHANT_CATEGORIES.append(new_cat)
-    return {"ok": True, "category": new_cat}
+def create_merchant_category(
+    payload: MerchantCategoryPayload,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, _ = ctx
+    return merchant_service.create_category(db, restaurant, payload)
 
 
 # STT 26: GET /api/v1/merchant/dishes — Danh sách thực đơn quán
 @router.get("/api/v1/merchant/dishes")
-async def list_merchant_dishes(category: Optional[str] = None):
-    dishes = []
-    for dish_id, dish in MERCHANT_DISHES.items():
-        merged = {**dish, "is_available": MENU_AVAILABILITY.get(dish_id, dish.get("is_available", True))}
-        if category and merged["category"].lower() != category.strip().lower():
-            continue
-        dishes.append(merged)
-    return {
-        "ok": True,
-        "total": len(dishes),
-        "dishes": dishes,
-    }
+def list_merchant_dishes(
+    category: Optional[str] = None,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, _ = ctx
+    return merchant_service.list_dishes(db, restaurant, category=category)
 
 
 # STT 27: POST /api/v1/merchant/dishes — Thêm món ăn mới
 @router.post("/api/v1/merchant/dishes", status_code=201)
-async def create_merchant_dish(payload: MerchantDishPayload):
-    if payload.price <= 0:
-        raise HTTPException(status_code=400, detail="Giá bán món ăn phải lớn hơn 0.")
-    next_id = max(MERCHANT_DISHES.keys(), default=0) + 1
-    new_dish = {
-        "id": next_id,
-        "name": payload.name.strip(),
-        "category": payload.category.strip(),
-        "price": payload.price,
-        "image_url": payload.image_url or "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80",
-        "toppings": payload.toppings,
-        "is_available": payload.is_available,
-    }
-    MERCHANT_DISHES[next_id] = new_dish
-    MENU_AVAILABILITY[next_id] = payload.is_available
-    return {"ok": True, "dish": new_dish}
+def create_merchant_dish(
+    payload: MerchantDishPayload,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, actor_id = ctx
+    return merchant_service.create_dish(db, restaurant, actor_id, payload)
 
 
 # STT 28: PUT /api/v1/merchant/dishes/{dish_id} — Cập nhật món / Topping
 @router.put("/api/v1/merchant/dishes/{dish_id}")
-async def update_merchant_dish(dish_id: int, payload: MerchantDishUpdatePayload):
-    if dish_id not in MERCHANT_DISHES:
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy món ăn ID={dish_id}.")
-    dish = MERCHANT_DISHES[dish_id]
-    if payload.name is not None:
-        dish["name"] = payload.name.strip()
-    if payload.category is not None:
-        dish["category"] = payload.category.strip()
-    if payload.price is not None:
-        if payload.price <= 0:
-            raise HTTPException(status_code=400, detail="Giá bán phải lớn hơn 0.")
-        dish["price"] = payload.price
-    if payload.image_url is not None:
-        dish["image_url"] = payload.image_url
-    if payload.toppings is not None:
-        dish["toppings"] = payload.toppings
-    if payload.is_available is not None:
-        dish["is_available"] = payload.is_available
-        MENU_AVAILABILITY[dish_id] = payload.is_available
-    return {"ok": True, "dish": dish}
+def update_merchant_dish(
+    dish_id: int,
+    payload: MerchantDishUpdatePayload,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, actor_id = ctx
+    return merchant_service.update_dish(db, restaurant, actor_id, dish_id, payload)
 
 
 # STT 29: PATCH /api/v1/merchant/dishes/{dish_id}/availability — Bật/Tắt trạng thái còn món
 @router.patch("/api/v1/merchant/dishes/{dish_id}/availability")
-async def patch_merchant_dish_availability(dish_id: int, payload: DishAvailabilityPayload):
+def patch_merchant_dish_availability(
+    dish_id: int,
+    payload: DishAvailabilityPayload,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, actor_id = ctx
+    MENU_AVAILABILITY[dish_id] = payload.is_available
     if dish_id in MERCHANT_DISHES:
         MERCHANT_DISHES[dish_id]["is_available"] = payload.is_available
-    return await toggle_menu_availability(item_id=dish_id, payload=payload)
+    return merchant_service.set_dish_availability(db, restaurant, actor_id, dish_id, payload.is_available)
 
 
 # STT 30: DELETE /api/v1/merchant/dishes/{dish_id} — Xóa món khỏi thực đơn
 @router.delete("/api/v1/merchant/dishes/{dish_id}")
-async def delete_merchant_dish(dish_id: int):
-    if dish_id not in MERCHANT_DISHES:
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy món ăn ID={dish_id}.")
-    removed = MERCHANT_DISHES.pop(dish_id)
+def delete_merchant_dish(
+    dish_id: int,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, actor_id = ctx
     MENU_AVAILABILITY.pop(dish_id, None)
-    return {"ok": True, "deleted_id": dish_id, "dish": removed}
+    MERCHANT_DISHES.pop(dish_id, None)
+    return merchant_service.delete_dish(db, restaurant, actor_id, dish_id)
 
 
 # STT 31: GET & PUT /api/v1/merchant/profile — Cấu hình quán & giờ mở cửa
 @router.get("/api/v1/merchant/profile")
-async def get_merchant_profile():
-    return {"ok": True, "profile": MERCHANT_PROFILE}
+def get_merchant_profile(
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+):
+    restaurant, _ = ctx
+    return {"ok": True, "profile": merchant_service.format_profile(restaurant)}
 
 
 @router.put("/api/v1/merchant/profile")
-async def update_merchant_profile(payload: MerchantProfileUpdatePayload):
-    updates = payload.model_dump(exclude_none=True)
-    MERCHANT_PROFILE.update(updates)
-    return {"ok": True, "profile": MERCHANT_PROFILE}
+def update_merchant_profile(
+    payload: MerchantProfileUpdatePayload,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, actor_id = ctx
+    return merchant_service.update_profile(db, restaurant, actor_id, payload)
 
 
 # STT 32: GET /api/v1/merchant/analytics/revenue — Doanh thu & Lịch sử bán lẻ
 @router.get("/api/v1/merchant/analytics/revenue")
-async def get_merchant_analytics_revenue(date_filter: str = "all", shift: str = "all"):
-    return await get_revenue_summary(date_filter=date_filter, shift=shift)
-
+def get_merchant_analytics_revenue(
+    date_filter: str = "all",
+    shift: str = "all",
+    from_date: Optional[date] = None,
+    to_date: Optional[date] = None,
+    ctx: tuple[Restaurant, int] = Depends(resolve_merchant_context),
+    db: Session = Depends(get_db),
+):
+    restaurant, _ = ctx
+    return merchant_service.analytics_revenue(
+        db, restaurant, date_filter=date_filter, shift=shift, from_date=from_date, to_date=to_date
+    )

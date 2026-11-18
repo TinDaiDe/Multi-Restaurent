@@ -44,3 +44,5 @@ venv.bak/
 # OS generated files
 .DS_Store
 Thumbs.db
+# Private uploaded delivery evidence
+Resource/delivery_proofs/

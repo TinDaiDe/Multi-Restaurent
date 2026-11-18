@@ -1,7 +1,15 @@
+DROP TABLE IF EXISTS uploaded_files CASCADE;
+DROP TABLE IF EXISTS revoked_tokens CASCADE;
+DROP TABLE IF EXISTS driver_offers CASCADE;
+DROP TABLE IF EXISTS audit_logs CASCADE;
+DROP TABLE IF EXISTS platform_fee_settings CASCADE;
 -- =============================================================================
 -- Migration Rollback: Xóa toàn bộ các bảng giao dịch & thực thể lõi
 -- CẢNH BÁO: Script này sẽ xóa toàn bộ dữ liệu 11 bảng trong CSDL
 -- =============================================================================
+
+DROP TABLE IF EXISTS customer_cart_items CASCADE;
+DROP TABLE IF EXISTS customer_vouchers CASCADE;
 
 DROP TABLE IF EXISTS wallet_transactions CASCADE;
 DROP TABLE IF EXISTS wallets CASCADE;

@@ -1,0 +1,336 @@
+"""Customer business rules shared by HTTP endpoints and tracking WebSockets."""
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from math import asin, ceil, cos, radians, sin, sqrt
+from uuid import uuid4
+
+from fastapi import HTTPException
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session, joinedload, selectinload
+
+from app.model.customer import CartItem, Voucher
+from app.model.entities import (Delivery, DeliveryStatus, FoodItem, Menu, Order, OrderItem,
+                                OrderStatus, Payment, PaymentMethod, PaymentStatus, Restaurant)
+from app.schemas.customer import DeliveryAddress
+from app.services.fees import get_fees, shipping_fee
+
+ZERO = Decimal("0.00")
+TERMINAL = {OrderStatus.COMPLETED, OrderStatus.CANCELLED, OrderStatus.REJECTED}
+STATUS_GROUPS = {
+    "PENDING": {OrderStatus.PENDING_CONFIRMATION, OrderStatus.CONFIRMED},
+    "COOKING": {OrderStatus.PREPARING, OrderStatus.READY_FOR_PICKUP, OrderStatus.WAITING_FOR_DRIVER},
+    "DELIVERING": {OrderStatus.PICKED_UP, OrderStatus.DELIVERING},
+    "DELIVERED": {OrderStatus.COMPLETED},
+    "CANCELLED": {OrderStatus.CANCELLED, OrderStatus.REJECTED},
+}
+
+
+def number(value):
+    return float(value) if value is not None else None
+
+
+def distance_km(lat1, lon1, lat2, lon2):
+    a, b, c, d = map(radians, map(float, (lat1, lon1, lat2, lon2)))
+    h = sin((c - a) / 2) ** 2 + cos(a) * cos(c) * sin((d - b) / 2) ** 2
+    return round(6371.0088 * 2 * asin(sqrt(min(1, max(0, h)))), 3)
+
+
+def validate_coordinates(latitude, longitude):
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(422, "Cần truyền cả latitude và longitude.")
+
+
+def shipping(distance, config):
+    return shipping_fee(config, distance)
+
+
+def restaurant_data(restaurant, latitude=None, longitude=None):
+    distance = (distance_km(latitude, longitude, restaurant.latitude, restaurant.longitude)
+                if latitude is not None else None)
+    return {
+        "id": restaurant.id, "name": restaurant.name, "slug": restaurant.slug,
+        "address": restaurant.address, "phone": restaurant.phone,
+        "latitude": number(restaurant.latitude), "longitude": number(restaurant.longitude),
+        "rating_avg": number(restaurant.rating_avg), "rating_count": restaurant.rating_count,
+        "avatar_url": restaurant.avatar_url, "banner_url": restaurant.banner_url,
+        "is_open": restaurant.is_open, "opening_time": restaurant.opening_time.isoformat(),
+        "closing_time": restaurant.closing_time.isoformat(),
+        "prep_time_minutes": restaurant.prep_time_minutes,
+        "distance_km": distance,
+        "estimated_delivery_minutes": restaurant.prep_time_minutes + ceil(distance / 20 * 60) if distance is not None else None,
+        "within_delivery_radius": distance <= restaurant.max_delivery_radius_km if distance is not None else None,
+    }
+
+
+def active_restaurant(db, restaurant_id):
+    restaurant = db.get(Restaurant, restaurant_id)
+    if not restaurant or not restaurant.is_active:
+        raise HTTPException(404, "Không tìm thấy nhà hàng.")
+    return restaurant
+
+
+def active_dish(db, dish_id, *, ordering=False, lock=False):
+    stmt = select(FoodItem).where(FoodItem.id == dish_id)
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    dish = db.scalar(stmt)
+    if not dish or not dish.is_active or not dish.menu.is_active or not dish.restaurant.is_active:
+        raise HTTPException(404, "Không tìm thấy món ăn.")
+    if ordering and (not dish.is_available or not dish.restaurant.is_open):
+        raise HTTPException(409, "Món đã hết hoặc nhà hàng đang đóng cửa.")
+    return dish
+
+
+def options_schema(dish):
+    return dish.options_schema or {"groups": []}
+
+
+def validate_selections(dish, selections):
+    """Resolve option labels against the stored schema; never trust client prices."""
+    selections = [s.model_dump() if hasattr(s, "model_dump") else s for s in selections]
+    selected = {}
+    pairs = set()
+    for entry in selections:
+        pair = (entry["group"], entry["option"])
+        if pair in pairs:
+            raise HTTPException(422, "Tùy chọn bị trùng.")
+        pairs.add(pair)
+        selected.setdefault(pair[0], []).append(pair[1])
+    groups = options_schema(dish).get("groups", [])
+    if set(selected) - {g["name"] for g in groups}:
+        raise HTTPException(422, "Nhóm tùy chọn không thuộc món ăn.")
+    surcharge = ZERO
+    snapshot = []
+    for group in groups:
+        choices = selected.get(group["name"], [])
+        minimum = group.get("min_select", 1 if group.get("required") else 0)
+        maximum = group.get("max_select", 1 if group.get("required") else len(group["options"]))
+        if not minimum <= len(choices) <= maximum:
+            raise HTTPException(422, f"Nhóm '{group['name']}' cần chọn từ {minimum} đến {maximum} mục.")
+        options = {o["title"]: o for o in group["options"]}
+        for choice in choices:
+            if choice not in options:
+                raise HTTPException(422, f"Tùy chọn '{choice}' không thuộc nhóm '{group['name']}'.")
+            price = Decimal(str(options[choice].get("price", 0)))
+            if not price.is_finite() or price < ZERO:
+                raise HTTPException(409, "Giá tùy chọn chưa được cấu hình hợp lệ.")
+            surcharge += price
+            snapshot.append({"group": group["name"], "option": choice, "price": number(price)})
+    return snapshot, surcharge
+
+
+def base_price(dish):
+    price = dish.discount_price if dish.discount_price is not None else dish.base_price
+    if price < ZERO:
+        raise HTTPException(409, "Giá món ăn chưa hợp lệ.")
+    return price
+
+
+def dish_data(dish, *, detail=False, sold_quantity=None, latitude=None, longitude=None):
+    result = {
+        "id": dish.id, "restaurant_id": dish.restaurant_id, "menu_id": dish.menu_id,
+        "name": dish.name, "description": dish.description, "base_price": number(dish.base_price),
+        "discount_price": number(dish.discount_price), "price": number(base_price(dish)),
+        "image_url": dish.image_url, "is_available": dish.is_available,
+        "prep_time_minutes": dish.prep_time_minutes,
+        "restaurant": restaurant_data(dish.restaurant, latitude, longitude),
+    }
+    if sold_quantity is not None:
+        result["sold_quantity"] = sold_quantity
+    if detail:
+        result["options_schema"] = options_schema(dish)
+    return result
+
+
+def cart_rows(db, customer_id):
+    return list(db.scalars(select(CartItem).where(CartItem.customer_id == customer_id).order_by(CartItem.id)))
+
+
+def quote_cart(db, customer_id, latitude=None, longitude=None, *, strict=False, config=None):
+    config = config or get_fees(db)
+    rows = cart_rows(db, customer_id)
+    if strict:
+        # The same lock order across customers avoids cross-cart deadlocks.
+        rows.sort(key=lambda row: (row.dish_id, row.id))
+    items, subtotal, restaurant = [], ZERO, None
+    for row in rows:
+        dish = db.get(FoodItem, row.dish_id)
+        issues = []
+        try:
+            dish = active_dish(db, row.dish_id, ordering=True, lock=strict)
+            chosen, surcharge = validate_selections(dish, row.selected_toppings)
+            unit = base_price(dish)
+            line = (unit + surcharge) * row.quantity
+        except HTTPException as exc:
+            if strict:
+                raise
+            issues = [str(exc.detail)]
+            chosen, surcharge, unit, line = row.selected_toppings, ZERO, None, None
+        if restaurant is None and dish:
+            restaurant = dish.restaurant
+        if restaurant and dish and restaurant.id != dish.restaurant_id:
+            raise HTTPException(409, "Giỏ hàng chỉ được chứa món từ một nhà hàng.")
+        items.append({"id": row.id, "dish_id": row.dish_id, "name": dish.name if dish else None,
+                      "image_url": dish.image_url if dish else None, "quantity": row.quantity,
+                      "selected_toppings": chosen, "note": row.note, "unit_price": number(unit),
+                      "options_surcharge": number(surcharge), "line_total": number(line), "issues": issues})
+        if line is not None:
+            subtotal += line
+    distance = distance_km(latitude, longitude, restaurant.latitude, restaurant.longitude) if restaurant and latitude is not None else None
+    fee = shipping(distance, config) if rows else ZERO
+    valid = all(not item["issues"] for item in items)
+    within_radius = (distance <= restaurant.max_delivery_radius_km) if distance is not None else None
+    return {"items": items, "restaurant_id": restaurant.id if restaurant else None,
+            "subtotal": number(subtotal) if valid else None, "estimated_delivery_fee": number(fee),
+            "estimated_total": number(subtotal + fee) if valid else None,
+            "distance_km": distance, "within_delivery_radius": within_radius,
+            "shipping_is_estimate": True, "currency": "VND", "can_checkout": bool(rows) and valid and within_radius is not False}
+
+
+def resolve_address(user, payload):
+    if isinstance(payload.delivery_address, DeliveryAddress):
+        return payload.delivery_address
+    if payload.delivery_latitude is not None and payload.delivery_longitude is not None:
+        return DeliveryAddress(address=payload.delivery_address, latitude=payload.delivery_latitude,
+                               longitude=payload.delivery_longitude)
+    if payload.delivery_latitude is not None or payload.delivery_longitude is not None:
+        raise HTTPException(422, "Cần cả delivery_latitude và delivery_longitude.")
+    for address in user.delivery_addresses or []:
+        if address["address"] == payload.delivery_address:
+            return DeliveryAddress.model_validate({k: address[k] for k in ("address", "latitude", "longitude")})
+    raise HTTPException(422, "Địa chỉ mới cần tọa độ: dùng delivery_address={address, latitude, longitude}.")
+
+
+def voucher_discount(db, code, subtotal):
+    if not code:
+        return ZERO, None
+    voucher = db.scalar(select(Voucher).where(Voucher.code == code.upper()).with_for_update())
+    now = datetime.now(timezone.utc)
+    if (not voucher or not voucher.is_active or (voucher.starts_at and voucher.starts_at > now)
+            or (voucher.expires_at and voucher.expires_at <= now)
+            or (voucher.usage_limit is not None and voucher.used_count >= voucher.usage_limit)
+            or subtotal < voucher.min_subtotal):
+        raise HTTPException(422, "Voucher không hợp lệ, hết hạn/lượt hoặc chưa đạt giá trị tối thiểu.")
+    discount = subtotal * voucher.amount / 100 if voucher.discount_type == "PERCENT" else voucher.amount
+    if voucher.max_discount is not None:
+        discount = min(discount, voucher.max_discount)
+    return min(subtotal, discount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), voucher
+
+
+def checkout(db, user, payload):
+    # The caller locks the user row. Every cart write uses the same lock, so a
+    # concurrent checkout cannot create two orders from one cart.
+    if payload.payment_method != "COD" and not getattr(payload, "payment_token", None):
+        raise HTTPException(501, "Chưa tích hợp cổng thanh toán/ví. Hiện hỗ trợ COD; không ghi nhận đã thanh toán giả.")
+    address = resolve_address(user, payload)
+    config = get_fees(db)
+    quote = quote_cart(db, user.id, address.latitude, address.longitude, strict=True, config=config)
+    if not quote["items"]:
+        raise HTTPException(409, "Giỏ hàng đang trống.")
+    if not quote["within_delivery_radius"]:
+        raise HTTPException(422, "Địa chỉ nằm ngoài bán kính giao hàng của quán.")
+    subtotal = sum((Decimal(str(i["line_total"])) for i in quote["items"]), ZERO)
+    fee = Decimal(str(quote["estimated_delivery_fee"]))
+    discount, voucher = voucher_discount(db, payload.voucher_code, subtotal)
+    total_amount = subtotal + fee - discount
+    method_enum = PaymentMethod(payload.payment_method)
+    is_prepaid = method_enum != PaymentMethod.COD
+    order = Order(order_code="ORD-" + uuid4().hex[:24].upper(), customer_id=user.id,
+                  restaurant_id=quote["restaurant_id"], status=OrderStatus.PENDING_CONFIRMATION,
+                  payment_method=method_enum,
+                  payment_status=PaymentStatus.PAID if is_prepaid else PaymentStatus.UNPAID,
+                  restaurant_commission_rate=config.restaurant_commission_rate,
+                  driver_commission_rate=config.driver_commission_rate,
+                  subtotal_amount=subtotal, delivery_fee=fee, discount_amount=discount,
+                  total_amount=total_amount, delivery_address=address.address,
+                  delivery_latitude=address.latitude, delivery_longitude=address.longitude,
+                  customer_note=payload.note, voucher_code=voucher.code if voucher else None)
+    db.add(order)
+    db.flush()
+    if method_enum == PaymentMethod.WALLET:
+        from app.model.entities import WalletOwner, WalletTxType
+        from app.services.finance import post, wallets_for
+
+        customer_wallet = wallets_for(db, {user.id: WalletOwner.CUSTOMER})[user.id]
+        post(
+            db,
+            customer_wallet,
+            order.id,
+            WalletTxType.WITHDRAW,
+            -total_amount,
+            f"Thanh toán ví cho đơn {order.order_code}",
+        )
+    for item in quote["items"]:
+        db.add(OrderItem(order_id=order.id, food_item_id=item["dish_id"], item_name_snapshot=item["name"],
+                         unit_price=Decimal(str(item["unit_price"])), options_selected=item["selected_toppings"],
+                         options_surcharge=Decimal(str(item["options_surcharge"])), quantity=item["quantity"],
+                         line_total=Decimal(str(item["line_total"])), item_note=item["note"]))
+    db.add(Payment(order_id=order.id, payer_id=user.id,
+                   transaction_ref=f"{method_enum.value}-{uuid4().hex}",
+                   method=method_enum,
+                   status=PaymentStatus.PAID if is_prepaid else PaymentStatus.UNPAID,
+                   amount=order.total_amount,
+                   gateway_response_token=getattr(payload, "payment_token", None),
+                   paid_at=datetime.now(timezone.utc) if is_prepaid else None))
+    db.add(Delivery(order_id=order.id, status=DeliveryStatus.BROADCASTING,
+                    distance_km=Decimal(str(quote["distance_km"])), shipping_fee=fee,
+                    driver_net_earning=(fee * (1 - config.driver_commission_rate)).quantize(Decimal("0.01"))))
+    if voucher:
+        voucher.used_count += 1
+    db.execute(delete(CartItem).where(CartItem.customer_id == user.id))
+    # Order, items, payment, delivery, voucher redemption, cart clear are atomic.
+    db.commit()
+    return order
+
+
+def owned_order(db, customer_id, order_id):
+    order = db.scalar(select(Order).where(Order.id == order_id, Order.customer_id == customer_id)
+                      .options(selectinload(Order.items), selectinload(Order.payments),
+                               joinedload(Order.driver), joinedload(Order.restaurant)))
+    if not order:
+        raise HTTPException(404, "Không tìm thấy đơn hàng.")
+    return order
+
+
+def customer_status(status):
+    return next((name for name, values in STATUS_GROUPS.items() if status in values), status.value)
+
+
+def order_data(order, *, detail=False):
+    result = {"id": order.id, "order_code": order.order_code, "restaurant_id": order.restaurant_id,
+              "restaurant_name": order.restaurant.name, "status": customer_status(order.status),
+              "internal_status": order.status.value, "payment_method": order.payment_method.value,
+              "payment_status": order.payment_status.value, "subtotal": number(order.subtotal_amount),
+              "delivery_fee": number(order.delivery_fee), "discount_amount": number(order.discount_amount),
+              "total_amount": number(order.total_amount), "currency": "VND", "created_at": order.created_at.isoformat()}
+    if detail:
+        result.update({"delivery_address": order.delivery_address, "delivery_latitude": number(order.delivery_latitude),
+                       "delivery_longitude": number(order.delivery_longitude), "note": order.customer_note,
+                       "voucher_code": order.voucher_code, "cancel_reason": order.reject_or_cancel_reason,
+                       "items": [{"id": i.id, "dish_id": i.food_item_id, "name": i.item_name_snapshot,
+                                  "unit_price": number(i.unit_price), "options_surcharge": number(i.options_surcharge),
+                                  "selected_toppings": i.options_selected, "quantity": i.quantity,
+                                  "line_total": number(i.line_total), "note": i.item_note} for i in order.items],
+                       "payments": [{"id": p.id, "transaction_ref": p.transaction_ref, "method": p.method.value,
+                                     "status": p.status.value, "amount": number(p.amount),
+                                     "paid_at": p.paid_at.isoformat() if p.paid_at else None} for p in order.payments]})
+    return result
+
+
+def tracking_data(order):
+    driver = order.driver
+    # Do not expose a driver's subsequent location after this order has ended.
+    live = driver is not None and order.status not in TERMINAL
+    return {"order_id": order.id, "order_code": order.order_code, "status": customer_status(order.status),
+            "internal_status": order.status.value, "updated_at": order.updated_at.isoformat(),
+            "driver": {"id": driver.id, "name": driver.user.full_name,
+                       "latitude": number(driver.current_latitude) if live else None,
+                       "longitude": number(driver.current_longitude) if live else None,
+                       "location_updated_at": driver.last_active_at.isoformat() if live and driver.last_active_at else None} if driver else None,
+            "location_available": bool(live and driver.current_latitude is not None and driver.current_longitude is not None),
+            "is_terminal": order.status in TERMINAL}
+
+
+def profile_data(user):
+    return {"id": user.id, "full_name": user.full_name, "email": user.email, "phone": user.phone,
+            "avatar_url": user.avatar_url, "addresses": user.delivery_addresses or []}

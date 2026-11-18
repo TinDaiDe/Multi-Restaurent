@@ -5,7 +5,7 @@
 - Thực thể giao dịch & vận hành: Order, OrderItem, Delivery, Payment, Wallet, WalletTransaction
 ánh xạ trực tiếp tới các bảng dữ liệu trong PostgreSQL + PostGIS.
 """
-from datetime import datetime, time
+from datetime import datetime, time, timezone
 from decimal import Decimal
 from enum import Enum as PyEnum
 from typing import List, Optional
@@ -14,6 +14,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    Computed,
     DateTime,
     Float,
     ForeignKey,
@@ -30,6 +31,10 @@ from sqlalchemy.orm import relationship
 from geoalchemy2 import Geometry
 
 from app.model.database import Base
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
 
 
 # =============================================================================
@@ -131,9 +136,10 @@ class User(Base):
         index=True,
     )
     avatar_url = Column(String(500), nullable=True)
+    delivery_addresses = Column(JSONB, nullable=False, default=list)
     is_verified = Column(Boolean, nullable=False, default=False)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="owner", uselist=False, cascade="all, delete-orphan")
@@ -168,11 +174,11 @@ class Restaurant(Base):
     rating_count = Column(Integer, nullable=False, default=0)
     avatar_url = Column(String(500), nullable=True)
     banner_url = Column(String(500), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     # PostGIS Point (SRID 4326)
-    geom = Column(Geometry(geometry_type="POINT", srid=4326), nullable=True)
+    geom = Column(Geometry(geometry_type="POINT", srid=4326), Computed("ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)", persisted=True))
 
     # Relationships
     owner = relationship("User", back_populates="restaurant")
@@ -204,11 +210,11 @@ class Driver(Base):
     rating_count = Column(Integer, nullable=False, default=0)
     wallet_balance = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     last_active_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     # PostGIS Point (SRID 4326)
-    geom = Column(Geometry(geometry_type="POINT", srid=4326), nullable=True)
+    geom = Column(Geometry(geometry_type="POINT", srid=4326), Computed("CASE WHEN current_longitude IS NOT NULL AND current_latitude IS NOT NULL THEN ST_SetSRID(ST_MakePoint(current_longitude, current_latitude), 4326) ELSE NULL END", persisted=True))
 
     # Relationships
     user = relationship("User", back_populates="driver_profile")
@@ -229,8 +235,8 @@ class Menu(Base):
     description = Column(String(500), nullable=True)
     display_order = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="menus")
@@ -256,8 +262,8 @@ class FoodItem(Base):
     is_active = Column(Boolean, nullable=False, default=True)
     prep_time_minutes = Column(Integer, nullable=False, default=15)
     options_schema = Column(JSONB, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="food_items")
@@ -306,16 +312,17 @@ class Order(Base):
     delivery_latitude = Column(Numeric(10, 7), nullable=False)
     delivery_longitude = Column(Numeric(10, 7), nullable=False)
     customer_note = Column(Text, nullable=True)
+    voucher_code = Column(String(50), nullable=True)
     reject_or_cancel_reason = Column(String(255), nullable=True)
     confirmed_at = Column(DateTime(timezone=True), nullable=True)
     prepared_at = Column(DateTime(timezone=True), nullable=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     # PostGIS Point (SRID 4326)
-    delivery_geom = Column(Geometry(geometry_type="POINT", srid=4326), nullable=True)
+    delivery_geom = Column(Geometry(geometry_type="POINT", srid=4326), Computed("ST_SetSRID(ST_MakePoint(delivery_longitude, delivery_latitude), 4326)", persisted=True))
 
     # Relationships
     customer = relationship("User", foreign_keys=[customer_id], back_populates="orders")
@@ -344,7 +351,7 @@ class OrderItem(Base):
     quantity = Column(Integer, nullable=False, default=1)
     line_total = Column(Numeric(12, 2), nullable=False)
     item_note = Column(String(255), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     # Relationships
     order = relationship("Order", back_populates="items")
@@ -373,10 +380,13 @@ class Delivery(Base):
     cod_collected_amount = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     proof_image_url = Column(String(500), nullable=True)
     assigned_at = Column(DateTime(timezone=True), nullable=True)
+    arrived_at_store_at = Column(DateTime(timezone=True), nullable=True)
+    settled_at = Column(DateTime(timezone=True), nullable=True)
+    cod_reserved_amount = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     picked_up_at = Column(DateTime(timezone=True), nullable=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     # Relationships
     order = relationship("Order", back_populates="delivery")
@@ -405,8 +415,8 @@ class Payment(Base):
     gateway_response_token = Column(String(255), nullable=True)
     paid_at = Column(DateTime(timezone=True), nullable=True)
     refunded_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     # Relationships
     order = relationship("Order", back_populates="payments")
@@ -432,8 +442,8 @@ class Wallet(Base):
     min_required_balance = Column(Numeric(14, 2), nullable=False, default=Decimal("100000.00"))
     is_locked_for_dispatch = Column(Boolean, nullable=False, default=False)
     currency = Column(String(10), nullable=False, default="VND")
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     # Relationships
     user = relationship("User", back_populates="wallet")
@@ -455,7 +465,7 @@ class WalletTransaction(Base):
     balance_before = Column(Numeric(14, 2), nullable=False)
     balance_after = Column(Numeric(14, 2), nullable=False)
     description = Column(String(300), nullable=False)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, index=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
 
     # Relationships
     wallet = relationship("Wallet", back_populates="transactions")

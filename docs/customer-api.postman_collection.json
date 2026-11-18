@@ -1,0 +1,243 @@
+{
+  "info": {
+    "name": "Multi-Restaurant Customer API",
+    "description": "15 HTTP endpoints. Fill token from scripts/issue_customer_token.py. WS documented in CUSTOMER_API.md. Request 08/09 clears the cart: add item again before checkout. DEMO10 requires --seed.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "restaurant_id",
+      "value": "1"
+    },
+    {
+      "key": "dish_id",
+      "value": "1"
+    },
+    {
+      "key": "item_id",
+      "value": ""
+    },
+    {
+      "key": "order_id",
+      "value": "3"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Recommended dishes",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/dishes/recommended?latitude=10.778921&longitude=106.691405&limit=20"
+      }
+    },
+    {
+      "name": "02 Featured restaurants",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/restaurants/featured?latitude=10.778921&longitude=106.691405"
+      }
+    },
+    {
+      "name": "03 Restaurant menu",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/restaurants/{{restaurant_id}}/menu"
+      }
+    },
+    {
+      "name": "04 Dish detail and options",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/dishes/{{dish_id}}"
+      }
+    },
+    {
+      "name": "05 View cart",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/cart?latitude=10.778921&longitude=106.691405"
+      }
+    },
+    {
+      "name": "06 Add cart item",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/customer/cart/items",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"dish_id\": {{dish_id}},\n  \"quantity\": 2,\n  \"selected_toppings\": [\n    {\n      \"group\": \"Khẩu phần\",\n      \"option\": \"Lớn\"\n    },\n    {\n      \"group\": \"Topping thêm\",\n      \"option\": \"Trứng ốp la\"\n    }\n  ],\n  \"note\": \"Ít cay\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"item_id\", pm.response.json().item_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Update cart item",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/customer/cart/items/{{item_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"quantity\": 1,\n  \"note\": \"Để riêng sốt\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "08 Remove cart item",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/cart/items/{{item_id}}"
+      }
+    },
+    {
+      "name": "09 Clear cart (only when needed)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/cart"
+      }
+    },
+    {
+      "name": "10 Checkout (add items again if cleared)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/customer/orders",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"delivery_address\": {\n    \"address\": \"124 Nguyễn Thị Minh Khai, Quận 3, TP.HCM\",\n    \"latitude\": 10.778921,\n    \"longitude\": 106.691405\n  },\n  \"payment_method\": \"COD\",\n  \"voucher_code\": \"DEMO10\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"order_id\", pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Order tracking",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/orders/{{order_id}}/tracking"
+      }
+    },
+    {
+      "name": "12 Order history",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/orders?page=1&page_size=20"
+      }
+    },
+    {
+      "name": "13 Order detail",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/orders/{{order_id}}"
+      }
+    },
+    {
+      "name": "14 Profile",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/customer/profile"
+      }
+    },
+    {
+      "name": "15 Update profile",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/customer/profile",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"full_name\": \"Nguyễn Văn A\",\n  \"addresses\": [\n    {\n      \"label\": \"Nhà\",\n      \"address\": \"124 Nguyễn Thị Minh Khai, Quận 3\",\n      \"latitude\": 10.778921,\n      \"longitude\": 106.691405,\n      \"is_default\": true\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
