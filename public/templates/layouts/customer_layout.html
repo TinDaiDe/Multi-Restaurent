@@ -33,8 +33,6 @@
     </nav>
 
     {% include "components/cart_drawer.html" %}
-    {% include "modals/auth/modal_login.html" %}
-    {% include "modals/auth/modal_register.html" %}
     {% block modals %}{% endblock %}
     <script src="{{ url_for('static', path='js/customer-layout.js') }}"></script>
 {% endblock %}

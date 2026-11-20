@@ -1,3 +1,5 @@
+DROP TABLE IF EXISTS order_reviews CASCADE;
+DROP TABLE IF EXISTS login_attempts CASCADE;
 DROP TABLE IF EXISTS driver_location_logs CASCADE;
 DROP TABLE IF EXISTS system_configs CASCADE;
 DROP TABLE IF EXISTS uploaded_files CASCADE;

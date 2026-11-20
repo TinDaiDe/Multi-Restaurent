@@ -4,15 +4,15 @@
 <main class="shell">
     <div class="eyebrow">Khách hàng • UC-06</div>
     <h1 class="text-3xl font-extrabold my-3 text-[#243b30]">Lịch sử đơn hàng</h1>
-    {# UC-06: Danh sách đơn đã đặt, trạng thái và chi tiết từng đơn #}
+    {# UC-06: Danh sách đơn đã đặt, trạng thái, chi tiết từng đơn & đánh giá sau giao #}
 
     <div class="flex gap-2 mb-5 text-xs">
-        <button class="bg-[#146345] text-white font-semibold px-4 py-2 rounded-lg border-0">Tất cả đơn (3)</button>
-        <button class="bg-white text-[#243b30] px-4 py-2 rounded-lg border border-[#e3e8df]">Đang xử lý (1)</button>
-        <button class="bg-white text-[#243b30] px-4 py-2 rounded-lg border border-[#e3e8df]">Đã hoàn tất (2)</button>
+        <button type="button" class="bg-[#146345] text-white font-semibold px-4 py-2 rounded-lg border-0">Tất cả đơn</button>
+        <button type="button" class="bg-white text-[#243b30] px-4 py-2 rounded-lg border border-[#e3e8df]">Đang xử lý</button>
+        <button type="button" class="bg-white text-[#243b30] px-4 py-2 rounded-lg border border-[#e3e8df]">Đã hoàn tất</button>
     </div>
 
-    <section class="space-y-4">
+    <section id="customerOrderHistoryList" class="space-y-4">
         <article class="rounded-2xl border border-[#146345] bg-white p-5 flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
             <div class="space-y-1 text-xs">
                 <div class="flex items-center gap-2">
@@ -49,5 +49,43 @@
             </div>
         </article>
     </section>
+
+    <dialog id="modal_order_review" class="rounded-2xl border border-[#e3e8df] p-6 max-w-md w-full shadow-2xl backdrop:bg-black/40">
+        <div class="flex items-center justify-between mb-3">
+            <h3 class="text-lg font-bold text-[#243b30] m-0">Đánh giá chất lượng đơn hàng</h3>
+            <button type="button" onclick="document.getElementById('modal_order_review').close()" class="h-8 w-8 rounded-full bg-[#f0f4ed] font-bold border-0 cursor-pointer">×</button>
+        </div>
+        <form id="orderReviewForm" class="space-y-3 text-xs">
+            <input type="hidden" id="reviewOrderIdInput">
+            <div>
+                <label class="block font-semibold mb-1">Đánh giá Nhà hàng (1–5 sao)</label>
+                <select id="reviewRestRating" class="w-full rounded-xl border border-[#e1e7df] px-3 py-2 bg-white">
+                    <option value="5">⭐⭐⭐⭐⭐ (5/5 — Rất ngon)</option>
+                    <option value="4">⭐⭐⭐⭐ (4/5 — Ngon)</option>
+                    <option value="3">⭐⭐⭐ (3/5 — Bình thường)</option>
+                    <option value="2">⭐⭐ (2/5 — Chưa hài lòng)</option>
+                    <option value="1">⭐ (1/5 — Tệ)</option>
+                </select>
+            </div>
+            <div>
+                <label class="block font-semibold mb-1">Đánh giá Tài xế (1–5 sao)</label>
+                <select id="reviewDriverRating" class="w-full rounded-xl border border-[#e1e7df] px-3 py-2 bg-white">
+                    <option value="5">⭐⭐⭐⭐⭐ (5/5 — Nhiệt tình, nhanh)</option>
+                    <option value="4">⭐⭐⭐⭐ (4/5 — Tốt)</option>
+                    <option value="3">⭐⭐⭐ (3/5 — Bình thường)</option>
+                    <option value="2">⭐⭐ (2/5 — Chậm)</option>
+                    <option value="1">⭐ (1/5 — Tệ)</option>
+                </select>
+            </div>
+            <div>
+                <label class="block font-semibold mb-1">Nhận xét thêm</label>
+                <textarea id="reviewCommentInput" rows="3" maxlength="500" placeholder="Món ăn nóng hổi, giao đúng giờ..." class="w-full rounded-xl border border-[#e1e7df] px-3 py-2"></textarea>
+            </div>
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="document.getElementById('modal_order_review').close()" class="rounded-xl border border-[#e1e7df] px-4 py-2 font-semibold">Hủy</button>
+                <button type="submit" class="rounded-xl bg-[#146345] text-white px-5 py-2 font-semibold border-0 cursor-pointer">Gửi đánh giá</button>
+            </div>
+        </form>
+    </dialog>
 </main>
 {% endblock %}

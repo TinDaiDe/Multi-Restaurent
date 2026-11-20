@@ -11,7 +11,9 @@ from starlette.concurrency import run_in_threadpool
 from app.model.database import SessionLocal, get_db
 from app.model.customer import CartItem
 from app.model.entities import FoodItem, Menu, Order, OrderItem, OrderStatus, Restaurant, User
+from app.model.operations import OrderReview
 from app.schemas.customer import AddCartItem, CreateOrder, UpdateCartItem, UpdateProfile
+from app.schemas.operations import CreateOrderReviewPayload
 from app.services.auth import current_customer, require_customer, token_user_id
 from app.services import customer as service, gps_hub
 
@@ -180,10 +182,25 @@ def order_history(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, l
                 raise HTTPException(422, "Trạng thái lọc không hợp lệ.") from exc
         conditions.append(Order.status.in_(states))
     total = db.scalar(select(func.count()).select_from(Order).where(*conditions))
-    orders = db.scalars(select(Order).where(*conditions).options(joinedload(Order.restaurant))
-                        .order_by(Order.created_at.desc(), Order.id.desc()).offset((page - 1) * page_size).limit(page_size))
-    return {"items": [service.order_data(o) for o in orders], "page": page, "page_size": page_size,
+    orders = list(db.scalars(select(Order).where(*conditions).options(joinedload(Order.restaurant))
+                        .order_by(Order.created_at.desc(), Order.id.desc()).offset((page - 1) * page_size).limit(page_size)))
+    order_ids = [o.id for o in orders]
+    reviewed_ids = set(
+        db.scalars(select(OrderReview.order_id).where(OrderReview.order_id.in_(order_ids)))
+    ) if order_ids else set()
+    return {"items": [{**service.order_data(o), "reviewed": o.id in reviewed_ids} for o in orders],
+            "page": page, "page_size": page_size,
             "total": total, "total_pages": (total + page_size - 1) // page_size}
+
+
+@router.get(PREFIX + "/vouchers")
+def active_vouchers(db: Session = Depends(get_db)):
+    return service.list_active_vouchers(db)
+
+
+@router.get(PREFIX + "/restaurants/{restaurant_id}/reviews")
+def restaurant_reviews(restaurant_id: int, db: Session = Depends(get_db)):
+    return service.list_restaurant_reviews(db, restaurant_id)
 
 
 @router.get(PREFIX + "/orders/{order_id}/tracking")
@@ -191,9 +208,21 @@ def track_order(order_id: int, user: User = Depends(current_customer), db: Sessi
     return service.tracking_data(service.owned_order(db, user.id, order_id), db=db)
 
 
+@router.post(PREFIX + "/orders/{order_id}/review", status_code=201)
+def review_order(order_id: int, payload: CreateOrderReviewPayload,
+                 user: User = Depends(current_customer), db: Session = Depends(get_db)):
+    return service.create_order_review(db, user, order_id, payload)
+
+
 @router.get(PREFIX + "/orders/{order_id}")
 def order_detail(order_id: int, user: User = Depends(current_customer), db: Session = Depends(get_db)):
-    return service.order_data(service.owned_order(db, user.id, order_id), detail=True)
+    order = service.owned_order(db, user.id, order_id)
+    rev = db.scalar(select(OrderReview).where(OrderReview.order_id == order.id))
+    data = service.order_data(order, detail=True)
+    data["reviewed"] = rev is not None
+    if rev is not None:
+        data["review"] = service._review_data(rev, user.full_name)
+    return data
 
 
 @router.get(PREFIX + "/profile")

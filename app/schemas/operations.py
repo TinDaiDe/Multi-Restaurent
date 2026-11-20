@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -7,6 +8,7 @@ from app.schemas.customer import Payload, Latitude, Longitude
 
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=255)]
 Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2, allow_inf_nan=False)]
+PositiveMoney = Annotated[Decimal, Field(gt=0, le=Decimal("50000000"), max_digits=12, decimal_places=2, allow_inf_nan=False)]
 Rate = Annotated[Decimal, Field(ge=0, le=1, max_digits=5, decimal_places=4, allow_inf_nan=False)]
 
 
@@ -58,4 +60,45 @@ class FeeSettingsPayload(Payload):
     def different_hours(self):
         if self.night_start_hour == self.night_end_hour:
             raise ValueError("Giờ bắt đầu và kết thúc phụ phí phải khác nhau.")
+        return self
+
+
+class CreateOrderReviewPayload(Payload):
+    restaurant_rating: int = Field(ge=1, le=5)
+    driver_rating: int | None = Field(default=None, ge=1, le=5)
+    comment: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+
+
+class VoucherCreatePayload(Payload):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=50)]
+    discount_type: Literal["FIXED", "PERCENT"]
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2, allow_inf_nan=False)
+    min_subtotal: Money = Decimal("0.00")
+    max_discount: Money | None = None
+    usage_limit: int | None = Field(default=None, ge=1)
+    is_active: bool = True
+    starts_at: datetime | None = None
+    expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_percent(self):
+        if self.discount_type == "PERCENT" and self.amount > Decimal("100"):
+            raise ValueError("Voucher phần trăm không được vượt quá 100%.")
+        if self.starts_at and self.expires_at and self.expires_at <= self.starts_at:
+            raise ValueError("expires_at phải sau starts_at.")
+        return self
+
+
+class VoucherUpdatePayload(Payload):
+    is_active: bool | None = None
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2, allow_inf_nan=False)
+    min_subtotal: Money | None = None
+    max_discount: Money | None = None
+    usage_limit: int | None = Field(default=None, ge=1)
+    expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def non_empty(self):
+        if not self.model_fields_set:
+            raise ValueError("Cần ít nhất một trường cập nhật.")
         return self

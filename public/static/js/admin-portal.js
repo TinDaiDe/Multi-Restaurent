@@ -93,6 +93,21 @@
 
     function initOrderInterveneModal() {
         if (window.location.pathname !== "/admin/orders-monitor") return;
+        const expireBtn = document.getElementById("btnAutoExpirePending");
+        if (expireBtn) {
+            expireBtn.addEventListener("click", async () => {
+                if (!getToken()) {
+                    showToast("Cần đăng nhập Admin để quét hủy đơn quá 300s.", "danger");
+                    return;
+                }
+                try {
+                    const res = await apiFetch("/api/v1/admin/orders/auto-expire-pending", { method: "POST" });
+                    showToast(`✓ Đã quét (timeout ${res?.timeout_seconds ?? 300}s): hủy ${res?.expired_count ?? 0} đơn treo quá hạn.`);
+                } catch (err) {
+                    showToast(err.message, "danger");
+                }
+            });
+        }
         const modal = document.getElementById("modal_order_intervene");
         const form = modal ? modal.querySelector("form[onsubmit], form:not([method='dialog'])") : null;
         if (!form) return;
@@ -118,24 +133,32 @@
     function initBillingConfigPage() {
         if (window.location.pathname !== "/admin/billing-config") return;
         let currentVersion = 1;
-        const forms = document.querySelectorAll("section form");
+        const feeForms = [document.getElementById("feeConfigForm1"), document.getElementById("feeConfigForm2")].filter(Boolean);
 
         apiFetch("/api/v1/admin/settings/fees")
             .then((cfg) => {
                 if (!cfg) return;
                 currentVersion = cfg.version || 1;
+                const setVal = (id, val) => {
+                    const el = document.getElementById(id);
+                    if (el && val != null) el.value = String(val);
+                };
+                setVal("cfgBaseFee", cfg.base_fee);
+                setVal("cfgPerKmFee", cfg.per_km_fee);
+                setVal("cfgNightSurcharge", cfg.night_surcharge);
+                setVal("cfgRestRate", Math.round(Number(cfg.restaurant_commission_rate || 0.15) * 100));
+                setVal("cfgDriverRate", Math.round(Number(cfg.driver_commission_rate || 0.1) * 100));
             })
             .catch(() => {});
 
-        forms.forEach((form) => {
-            form.removeAttribute("onsubmit");
+        feeForms.forEach((form) => {
             form.addEventListener("submit", async (e) => {
                 e.preventDefault();
-                const inputs = document.querySelectorAll("section form input");
-                const baseFee = Number(inputs[0]?.value || 15000);
-                const perKmFee = Number(inputs[1]?.value || 5000);
-                const restRate = Number(inputs[3]?.value || 15) / 100;
-                const driverRate = Number(inputs[4]?.value || 10) / 100;
+                const baseFee = Number(document.getElementById("cfgBaseFee")?.value || 15000);
+                const perKmFee = Number(document.getElementById("cfgPerKmFee")?.value || 5000);
+                const nightSurcharge = Number(document.getElementById("cfgNightSurcharge")?.value || 0);
+                const restRate = Number(document.getElementById("cfgRestRate")?.value || 15) / 100;
+                const driverRate = Number(document.getElementById("cfgDriverRate")?.value || 10) / 100;
                 try {
                     const updated = await apiFetch("/api/v1/admin/settings/fees", {
                         method: "PUT",
@@ -145,7 +168,7 @@
                             base_fee: baseFee,
                             base_distance_km: 2,
                             per_km_fee: perKmFee,
-                            night_surcharge: 0,
+                            night_surcharge: nightSurcharge,
                             night_start_hour: 22,
                             night_end_hour: 6,
                             restaurant_commission_rate: restRate,
@@ -153,12 +176,88 @@
                         }),
                     });
                     if (updated && updated.version) currentVersion = updated.version;
-                } catch {
-                    // fallback UI preview
+                    showToast("✓ Đã lưu cấu hình biểu phí & tỷ lệ hoa hồng!");
+                } catch (err) {
+                    showToast(err.message || "Không thể lưu cấu hình phí.", "danger");
                 }
-                showToast("✓ Đã lưu cấu hình biểu phí & tỷ lệ hoa hồng!");
             });
         });
+
+        async function loadAdminVouchers() {
+            const tbody = document.getElementById("adminVoucherTableBody");
+            if (!tbody || !getToken()) return;
+            try {
+                const res = await apiFetch("/api/v1/admin/vouchers");
+                const items = res?.items || [];
+                tbody.innerHTML = items.length
+                    ? items
+                          .map(
+                              (v) => `
+                        <tr>
+                            <td class="p-3 font-bold">${v.code}</td>
+                            <td class="p-3">${v.discount_type === "PERCENT" ? v.amount + "%" : formatVND(v.amount)}</td>
+                            <td class="p-3">${formatVND(v.min_subtotal)}</td>
+                            <td class="p-3">${v.used_count} / ${v.usage_limit ?? "∞"}</td>
+                            <td class="p-3"><span class="px-2 py-0.5 rounded font-bold ${v.is_active ? "bg-emerald-50 text-[#146345]" : "bg-gray-100 text-gray-500"}">${v.is_active ? "ACTIVE" : "PAUSED"}</span></td>
+                            <td class="p-3 text-right">
+                                <button type="button" data-toggle-voucher="${v.code}" data-next-active="${!v.is_active}" class="rounded-lg border border-[#e1e7df] px-2.5 py-1 text-[11px] font-semibold cursor-pointer">
+                                    ${v.is_active ? "Tạm tắt" : "Kích hoạt"}
+                                </button>
+                            </td>
+                        </tr>`
+                          )
+                          .join("")
+                    : '<tr><td colspan="6" class="p-4 text-center text-[#819087]">Chưa có mã voucher nào.</td></tr>';
+
+                tbody.querySelectorAll("[data-toggle-voucher]").forEach((btn) => {
+                    btn.addEventListener("click", async () => {
+                        const code = btn.getAttribute("data-toggle-voucher");
+                        const nextActive = btn.getAttribute("data-next-active") === "true";
+                        await apiFetch(`/api/v1/admin/vouchers/${encodeURIComponent(code)}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ is_active: nextActive }),
+                        });
+                        showToast(`✓ Đã ${nextActive ? "kích hoạt" : "tạm tắt"} voucher ${code}!`);
+                        loadAdminVouchers();
+                    });
+                });
+            } catch {
+                // ignore
+            }
+        }
+
+        const vForm = document.getElementById("adminVoucherForm");
+        if (vForm) {
+            vForm.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                if (!getToken()) {
+                    showToast("Cần đăng nhập Admin để tạo voucher.", "danger");
+                    return;
+                }
+                const payload = {
+                    code: document.getElementById("vCodeInput")?.value.trim().toUpperCase(),
+                    discount_type: document.getElementById("vTypeSelect")?.value || "FIXED",
+                    amount: Number(document.getElementById("vAmountInput")?.value || 15000),
+                    min_subtotal: Number(document.getElementById("vMinSubtotalInput")?.value || 0),
+                };
+                const limitRaw = document.getElementById("vUsageLimitInput")?.value;
+                if (limitRaw) payload.usage_limit = Number(limitRaw);
+                try {
+                    await apiFetch("/api/v1/admin/vouchers", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload),
+                    });
+                    vForm.reset();
+                    showToast(`✓ Đã tạo voucher ${payload.code}!`);
+                    loadAdminVouchers();
+                } catch (err) {
+                    showToast(err.message, "danger");
+                }
+            });
+        }
+        loadAdminVouchers();
     }
 
     function initDispatchMonitorPage() {

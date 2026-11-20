@@ -46,3 +46,4 @@ venv.bak/
 Thumbs.db
 # Private uploaded delivery evidence
 Resource/delivery_proofs/
+Resource/uploads/

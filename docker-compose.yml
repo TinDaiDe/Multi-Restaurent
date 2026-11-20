@@ -11,6 +11,32 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dev_user -d restaurent_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build: .
+    container_name: labep_fastapi_app
+    restart: unless-stopped
+    depends_on:
+      postgres-gis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://dev_user:dev_password@postgres-gis:5432/restaurent_db
+      AUTH_SECRET: ${AUTH_SECRET:-labep-docker-default-secret-key-change-me-32chars}
+      UPLOAD_DIR: /app/uploads
+      DELIVERY_PROOF_DIR: /app/delivery_proofs
+      AUTO_SEED: ${AUTO_SEED:-false}
+    volumes:
+      - app_uploads:/app/uploads
+      - app_proofs:/app/delivery_proofs
 
 volumes:
   postgres_data:
+  app_uploads:
+  app_proofs:

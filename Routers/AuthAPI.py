@@ -6,6 +6,7 @@
 - STT 20: POST /api/v1/auth/refresh
 - STT 21: POST /api/v1/common/upload (+ GET /api/v1/common/uploads/{filename})
 """
+from datetime import timedelta, timezone
 import re
 from uuid import uuid4
 
@@ -31,8 +32,9 @@ from app.model.entities import (
     VehicleType,
     Wallet,
     WalletOwner,
+    utcnow,
 )
-from app.model.operations import UploadedFile
+from app.model.operations import LoginAttempt, SystemConfig, UploadedFile
 from app.schemas.auth import LoginPayload, LogoutPayload, RefreshTokenPayload, RegisterPayload
 from app.services import audit, auth, proofs
 
@@ -162,6 +164,21 @@ def register(payload: RegisterPayload, db: Session = Depends(get_db)):
     return {"user": _auth_user_data(user), **tokens}
 
 
+def _get_auth_lockout_cfg(db: Session) -> tuple[int, int]:
+    max_attempts = 5
+    lock_minutes = 15
+    try:
+        cfg_attempts = db.get(SystemConfig, "MAX_LOGIN_ATTEMPTS")
+        cfg_minutes = db.get(SystemConfig, "LOGIN_LOCKOUT_MINUTES")
+        if cfg_attempts:
+            max_attempts = max(1, int(float(cfg_attempts.value)))
+        if cfg_minutes:
+            lock_minutes = max(1, int(float(cfg_minutes.value)))
+    except Exception:
+        pass
+    return max_attempts, lock_minutes
+
+
 @router.post(AUTH_PREFIX + "/login")
 async def login(request: Request, response: Response, db: Session = Depends(get_db)):
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -187,6 +204,20 @@ async def login(request: Request, response: Response, db: Session = Depends(get_
         raise HTTPException(422, "Dữ liệu đăng nhập không hợp lệ.") from exc
 
     identifier = payload.username.strip()
+    lock_key = identifier.lower()[:160]
+    now = utcnow()
+    max_attempts, lock_minutes = _get_auth_lockout_cfg(db)
+
+    attempt = db.get(LoginAttempt, lock_key)
+    if attempt and attempt.locked_until:
+        locked_until = attempt.locked_until if attempt.locked_until.tzinfo else attempt.locked_until.replace(tzinfo=timezone.utc)
+        if locked_until > now:
+            remain_min = max(1, int((locked_until - now).total_seconds() // 60) + 1)
+            raise HTTPException(
+                429,
+                f"Tài khoản tạm khóa đăng nhập do nhập sai quá {max_attempts} lần. Vui lòng thử lại sau {remain_min} phút.",
+            )
+
     user = db.scalar(
         select(User).where(
             or_(
@@ -197,9 +228,32 @@ async def login(request: Request, response: Response, db: Session = Depends(get_
         )
     )
     if user is None or not auth.verify_password(payload.password, user.password_hash):
+        if attempt is None:
+            attempt = LoginAttempt(identifier=lock_key, failed_count=1, updated_at=now)
+            db.add(attempt)
+        else:
+            prev_locked = attempt.locked_until if (attempt.locked_until is None or attempt.locked_until.tzinfo) else attempt.locked_until.replace(tzinfo=timezone.utc)
+            if prev_locked is not None and prev_locked <= now:
+                attempt.failed_count = 1
+                attempt.locked_until = None
+            else:
+                attempt.failed_count += 1
+            attempt.updated_at = now
+        if attempt.failed_count >= max_attempts:
+            attempt.locked_until = now + timedelta(minutes=lock_minutes)
+            db.commit()
+            raise HTTPException(
+                429,
+                f"Nhập sai quá {max_attempts} lần liên tiếp. Tài khoản tạm khóa {lock_minutes} phút.",
+            )
+        db.commit()
         raise HTTPException(401, "Tài khoản hoặc mật khẩu không chính xác.", headers={"WWW-Authenticate": "Bearer"})
     if user.status != UserStatus.ACTIVE:
         raise HTTPException(403, "Tài khoản đang chờ duyệt hoặc đã bị khóa.")
+
+    if attempt is not None:
+        db.delete(attempt)
+        db.commit()
 
     tokens = auth.issue_token_pair(user.id)
     response.set_cookie(

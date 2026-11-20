@@ -5,14 +5,15 @@ from math import asin, ceil, cos, radians, sin, sqrt
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.model.customer import CartItem, Voucher
-from app.model.entities import (Delivery, DeliveryStatus, FoodItem, Menu, Order, OrderItem,
-                                OrderStatus, Payment, PaymentMethod, PaymentStatus, Restaurant)
-from app.model.operations import DriverLocationLog
+from app.model.entities import (Delivery, DeliveryStatus, Driver, FoodItem, Menu, Order, OrderItem,
+                                OrderStatus, Payment, PaymentMethod, PaymentStatus, Restaurant, User, utcnow)
+from app.model.operations import DriverLocationLog, OrderReview
 from app.schemas.customer import DeliveryAddress
+from app.services import audit
 from app.services.fees import get_fees, shipping_fee
 
 ZERO = Decimal("0.00")
@@ -419,3 +420,129 @@ def tracking_data(order, db=None):
 def profile_data(user):
     return {"id": user.id, "full_name": user.full_name, "email": user.email, "phone": user.phone,
             "avatar_url": user.avatar_url, "addresses": user.delivery_addresses or []}
+
+
+def _review_data(r: OrderReview, customer_name: str | None = None) -> dict:
+    return {
+        "id": r.id,
+        "order_id": r.order_id,
+        "customer_id": r.customer_id,
+        "customer_name": customer_name,
+        "restaurant_id": r.restaurant_id,
+        "driver_id": r.driver_id,
+        "restaurant_rating": r.restaurant_rating,
+        "driver_rating": r.driver_rating,
+        "comment": r.comment,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    }
+
+
+def create_order_review(db: Session, user: User, order_id: int, payload) -> dict:
+    order = db.scalar(select(Order).where(Order.id == order_id, Order.customer_id == user.id))
+    if not order:
+        raise HTTPException(404, "Không tìm thấy đơn hàng.")
+    if order.status != OrderStatus.COMPLETED:
+        raise HTTPException(409, "Chỉ có thể đánh giá đơn hàng đã giao hoàn tất.")
+    if db.scalar(select(OrderReview.id).where(OrderReview.order_id == order.id)) is not None:
+        raise HTTPException(409, "Đơn hàng này đã được đánh giá.")
+
+    restaurant = db.scalar(select(Restaurant).where(Restaurant.id == order.restaurant_id).with_for_update())
+    driver = (
+        db.scalar(select(Driver).where(Driver.id == order.driver_id).with_for_update())
+        if order.driver_id
+        else None
+    )
+
+    review = OrderReview(
+        order_id=order.id,
+        customer_id=user.id,
+        restaurant_id=order.restaurant_id,
+        driver_id=order.driver_id,
+        restaurant_rating=payload.restaurant_rating,
+        driver_rating=payload.driver_rating if order.driver_id else None,
+        comment=(payload.comment or "").strip() or None,
+    )
+    db.add(review)
+
+    if restaurant:
+        old_cnt = int(restaurant.rating_count or 0)
+        old_avg = Decimal(str(restaurant.rating_avg or 0))
+        new_cnt = old_cnt + 1
+        restaurant.rating_count = new_cnt
+        restaurant.rating_avg = ((old_avg * old_cnt) + Decimal(payload.restaurant_rating)) / Decimal(new_cnt)
+        restaurant.rating_avg = restaurant.rating_avg.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    if driver and payload.driver_rating is not None:
+        old_d_cnt = int(driver.rating_count or 0)
+        old_d_avg = Decimal(str(driver.rating_avg or 0))
+        new_d_cnt = old_d_cnt + 1
+        driver.rating_count = new_d_cnt
+        driver.rating_avg = ((old_d_avg * old_d_cnt) + Decimal(payload.driver_rating)) / Decimal(new_d_cnt)
+        driver.rating_avg = driver.rating_avg.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    db.flush()
+    audit.record(
+        db,
+        user.id,
+        "ORDER_REVIEWED",
+        "order",
+        order.id,
+        after={
+            "restaurant_rating": payload.restaurant_rating,
+            "driver_rating": review.driver_rating,
+        },
+    )
+    db.commit()
+    db.refresh(review)
+    return {
+        "review": _review_data(review, user.full_name),
+        "restaurant_rating_avg": number(restaurant.rating_avg) if restaurant else None,
+        "restaurant_rating_count": restaurant.rating_count if restaurant else None,
+        "driver_rating_avg": number(driver.rating_avg) if driver else None,
+    }
+
+
+def list_restaurant_reviews(db: Session, restaurant_id: int) -> dict:
+    restaurant = active_restaurant(db, restaurant_id)
+    rows = db.execute(
+        select(OrderReview, User.full_name)
+        .join(User, User.id == OrderReview.customer_id)
+        .where(OrderReview.restaurant_id == restaurant_id)
+        .order_by(OrderReview.created_at.desc(), OrderReview.id.desc())
+        .limit(50)
+    ).all()
+    return {
+        "restaurant_id": restaurant.id,
+        "rating_avg": number(restaurant.rating_avg),
+        "rating_count": int(restaurant.rating_count or 0),
+        "items": [_review_data(rev, cust_name) for rev, cust_name in rows],
+    }
+
+
+def list_active_vouchers(db: Session) -> dict:
+    now = datetime.now(timezone.utc)
+    rows = list(
+        db.scalars(
+            select(Voucher)
+            .where(
+                Voucher.is_active.is_(True),
+                or_(Voucher.starts_at.is_(None), Voucher.starts_at <= now),
+                or_(Voucher.expires_at.is_(None), Voucher.expires_at > now),
+                or_(Voucher.usage_limit.is_(None), Voucher.used_count < Voucher.usage_limit),
+            )
+            .order_by(Voucher.code.asc())
+        )
+    )
+    return {
+        "items": [
+            {
+                "code": v.code,
+                "discount_type": v.discount_type,
+                "amount": number(v.amount),
+                "min_subtotal": number(v.min_subtotal),
+                "max_discount": number(v.max_discount),
+                "expires_at": v.expires_at.isoformat() if v.expires_at else None,
+            }
+            for v in rows
+        ]
+    }

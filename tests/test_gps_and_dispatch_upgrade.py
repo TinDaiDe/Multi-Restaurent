@@ -42,6 +42,8 @@ from app.model.operations import (
     DriverLocationLog,
     DriverOffer,
     FeeSettings,
+    LoginAttempt,
+    OrderReview,
     RevokedToken,
     SystemConfig,
     UploadedFile,

@@ -76,92 +76,9 @@
         }
     }
 
-    // =========================================================================
-    // AUTHENTICATION MODALS (STT 17, 18, 19)
-    // =========================================================================
+    // Auth modals are handled globally by public/static/js/auth-portal.js
     function initAuthModals() {
-        const loginModal = document.getElementById("modal_login");
-        const registerModal = document.getElementById("modal_register");
-
-        if (loginModal) {
-            const loginForm = loginModal.querySelector("form[onsubmit], form:not([method='dialog'])");
-            if (loginForm) {
-                loginForm.removeAttribute("onsubmit");
-                loginForm.addEventListener("submit", async function (e) {
-                    e.preventDefault();
-                    const userInput = loginForm.querySelector('input[type="text"]');
-                    const passInput = loginForm.querySelector('input[type="password"]');
-                    const roleSelect = document.getElementById("loginRoleSelect");
-
-                    const username = (userInput?.value || "").trim();
-                    const password = passInput?.value === "••••••••" ? "12345678" : (passInput?.value || "");
-
-                    try {
-                        const resp = await fetch("/api/v1/auth/login", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ username, password }),
-                        });
-                        if (resp.ok) {
-                            const data = await resp.json();
-                            saveSession(data);
-                            loginModal.close();
-                            showToast(`✓ Xin chào ${data.user?.full_name || username}!`);
-                            const roleRedirect = {
-                                CUSTOMER: "/",
-                                RESTAURANT_MANAGER: "/restaurant/orders",
-                                DRIVER: "/driver/order-board",
-                                ADMIN: "/admin/dashboard",
-                            };
-                            const targetUrl = roleRedirect[data.user?.role] || roleSelect?.value;
-                            if (targetUrl && targetUrl !== window.location.pathname) {
-                                window.location.href = targetUrl;
-                            }
-                            return;
-                        }
-                        const err = await resp.json().catch(() => ({}));
-                        showToast(err.detail || "Đăng nhập không thành công.");
-                    } catch {
-                        loginModal.close();
-                        if (roleSelect?.value) window.location.href = roleSelect.value;
-                    }
-                });
-            }
-        }
-
-        if (registerModal) {
-            const regForm = registerModal.querySelector("form[onsubmit], form:not([method='dialog'])");
-            if (regForm) {
-                regForm.removeAttribute("onsubmit");
-                regForm.addEventListener("submit", async function (e) {
-                    e.preventDefault();
-                    const fullName = regForm.querySelector('input[type="text"]')?.value.trim();
-                    const phone = regForm.querySelector('input[type="tel"]')?.value.trim();
-                    const role = regForm.querySelector("select")?.value || "CUSTOMER";
-                    const email = regForm.querySelector('input[type="email"]')?.value.trim();
-                    const password = regForm.querySelector('input[type="password"]')?.value;
-
-                    try {
-                        const resp = await fetch("/api/v1/auth/register", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ full_name: fullName, phone, role, email, password }),
-                        });
-                        const data = await resp.json().catch(() => ({}));
-                        if (resp.ok) {
-                            saveSession(data);
-                            registerModal.close();
-                            showToast("✓ Tạo tài khoản & đăng nhập thành công!");
-                            return;
-                        }
-                        showToast(data.detail || "Không thể tạo tài khoản.");
-                    } catch {
-                        registerModal.close();
-                        showToast("Không thể kết nối máy chủ.");
-                    }
-                });
-            }
-        }
+        // Kept for backward compatibility; window.LaBepAuth handles login/register/logout.
     }
 
     // =========================================================================
@@ -242,11 +159,12 @@
     }
 
     // =========================================================================
-    // CHECKOUT PAGE (STT 29)
+    // CHECKOUT PAGE (STT 29 + Voucher Picker + Sandbox Payment Token)
     // =========================================================================
     function initCheckoutPage() {
         if (window.location.pathname !== "/checkout") return;
 
+        let estimatedCheckoutTotal = 203000;
         const labels = Array.from(document.querySelectorAll('input[name="payment_method"]')).map((r) =>
             r.closest("label")
         );
@@ -262,6 +180,54 @@
             });
         });
 
+        // Load public active vouchers for quick selection
+        fetch("/api/v1/customer/vouchers")
+            .then((r) => (r.ok ? r.json() : null))
+            .then((res) => {
+                const wrap = document.getElementById("checkoutVoucherList");
+                const vInput = document.getElementById("checkoutVoucherInput");
+                if (!wrap || !res || !Array.isArray(res.items)) return;
+                wrap.innerHTML = res.items
+                    .map(
+                        (v) =>
+                            `<button type="button" data-pick-voucher="${v.code}" class="rounded-lg border border-[#d6e5d2] bg-[#f4f8f2] px-2.5 py-1 text-[11px] font-semibold text-[#146345] cursor-pointer">${v.code} (${
+                                v.discount_type === "PERCENT" ? "-" + v.amount + "%" : "-" + formatVND(v.amount)
+                            })</button>`
+                    )
+                    .join("");
+                wrap.querySelectorAll("[data-pick-voucher]").forEach((btn) => {
+                    btn.addEventListener("click", () => {
+                        if (vInput) vInput.value = btn.getAttribute("data-pick-voucher") || "";
+                    });
+                });
+            })
+            .catch(() => {});
+
+        const tokenOnLoad = getToken();
+        if (tokenOnLoad) {
+            fetch("/api/v1/customer/cart?latitude=10.7326&longitude=106.6998", {
+                headers: { Authorization: `Bearer ${tokenOnLoad}` },
+            })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((quote) => {
+                    if (!quote || !Array.isArray(quote.items) || !quote.items.length) return;
+                    const box = document.getElementById("checkoutItemsSummary");
+                    const totalEl = document.getElementById("checkoutTotalAmount");
+                    if (box) {
+                        const rows = quote.items
+                            .map((it) => `<div class="flex justify-between"><span>${it.quantity}x ${it.name}</span><b>${formatVND(it.line_total)}</b></div>`)
+                            .join("");
+                        const ship = `<div class="flex justify-between text-[#819087]"><span>Phí giao hàng (${quote.distance_km ?? 1.5} km)</span><span>${formatVND(quote.estimated_delivery_fee || 0)}</span></div>`;
+                        box.innerHTML = rows + ship;
+                    }
+                    if (quote.estimated_total != null) {
+                        estimatedCheckoutTotal = Number(quote.estimated_total);
+                        if (totalEl) totalEl.textContent = formatVND(estimatedCheckoutTotal);
+                    }
+                })
+                .catch(() => {});
+        }
+
         const checkoutBtn = document.querySelector('aside a[href^="/tracking"]');
         if (!checkoutBtn) return;
 
@@ -275,17 +241,38 @@
             }
             e.preventDefault();
             const checkedRadio = document.querySelector('input[name="payment_method"]:checked');
-            const labelText = checkedRadio?.closest("label")?.textContent?.toUpperCase() || "COD";
-            let method = "COD";
-            if (labelText.includes("VNPAY")) method = "VNPAY";
-            else if (labelText.includes("MOMO")) method = "MOMO";
-            else if (labelText.includes("VÍ")) method = "WALLET";
+            let method = checkedRadio?.value || "COD";
+            if (!["COD", "WALLET", "VNPAY", "MOMO"].includes(method)) {
+                const labelText = checkedRadio?.closest("label")?.textContent?.toUpperCase() || "COD";
+                if (labelText.includes("VNPAY")) method = "VNPAY";
+                else if (labelText.includes("MOMO")) method = "MOMO";
+                else if (labelText.includes("VÍ")) method = "WALLET";
+                else method = "COD";
+            }
 
-            const inputs = document.querySelectorAll("section input");
-            const addressText = inputs[2]?.value?.trim() || "19 Nguyễn Hữu Thọ, Quận 7, TP.HCM";
-            const noteText = inputs[3]?.value?.trim() || "";
+            const addressText = document.getElementById("checkoutAddressInput")?.value?.trim() || "19 Nguyễn Hữu Thọ, Quận 7, TP.HCM";
+            const noteText = document.getElementById("checkoutNoteInput")?.value?.trim() || "";
+            const voucherCode = document.getElementById("checkoutVoucherInput")?.value?.trim().toUpperCase() || null;
 
             try {
+                let paymentToken = null;
+                if (method !== "COD") {
+                    const sbxResp = await fetch("/api/v1/payments/sandbox/token", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            Authorization: `Bearer ${token}`,
+                        },
+                        body: JSON.stringify({ payment_method: method, amount: Math.max(1000, estimatedCheckoutTotal) }),
+                    });
+                    const sbxData = await sbxResp.json().catch(() => ({}));
+                    if (!sbxResp.ok) {
+                        showToast(sbxData.detail || "Không thể tạo token thanh toán.");
+                        return;
+                    }
+                    paymentToken = sbxData.payment_token;
+                }
+
                 const resp = await fetch("/api/v1/customer/orders", {
                     method: "POST",
                     headers: {
@@ -299,7 +286,8 @@
                             longitude: 106.6998,
                         },
                         payment_method: method,
-                        payment_token: method === "COD" ? null : "WEB_CHECKOUT_TOKEN",
+                        payment_token: paymentToken,
+                        voucher_code: voucherCode || null,
                         note: noteText,
                     }),
                 });
@@ -313,10 +301,9 @@
                     return;
                 }
                 const err = await resp.json().catch(() => ({}));
-                showToast(err.detail || "Chuyển sang chế độ xem trước theo dõi đơn.");
-                window.location.href = checkoutBtn.getAttribute("href");
+                showToast(err.detail || "Không thể đặt đơn hàng.");
             } catch {
-                window.location.href = checkoutBtn.getAttribute("href");
+                showToast("Lỗi kết nối máy chủ khi đặt hàng.");
             }
         });
     }
@@ -528,20 +515,99 @@
     }
 
     // =========================================================================
-    // PROFILE & ORDER HISTORY (STT 27)
+    // PROFILE, WALLET, ORDER HISTORY & ORDER REVIEW (STT 27)
     // =========================================================================
     function initProfileAndHistoryPages() {
         if (window.location.pathname === "/profile") {
-            const form = document.querySelector("section form");
+            const token = getToken();
+            const form = document.getElementById("customerProfileForm") || document.querySelector("section form");
+
+            function renderCustomerWallet(w) {
+                if (!w) return;
+                const bal = document.getElementById("customerWalletBalance");
+                if (bal) bal.textContent = formatVND(w.available_balance);
+                const list = document.getElementById("customerWalletTxList");
+                if (list && Array.isArray(w.transactions)) {
+                    list.innerHTML = w.transactions.length
+                        ? w.transactions
+                              .slice(0, 5)
+                              .map(
+                                  (tx) =>
+                                      `<div class="flex justify-between"><span>${tx.description || tx.tx_type}</span><b class="${
+                                          tx.amount >= 0 ? "text-[#146345]" : "text-red-700"
+                                      }">${tx.amount >= 0 ? "+" : ""}${formatVND(tx.amount)}</b></div>`
+                              )
+                              .join("")
+                        : "<div>Chưa có giao dịch ví.</div>";
+                }
+            }
+
+            if (token) {
+                fetch("/api/v1/customer/profile", { headers: { Authorization: `Bearer ${token}` } })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((p) => {
+                        if (!p) return;
+                        const setTxt = (id, v) => {
+                            const e = document.getElementById(id);
+                            if (e && v) e.textContent = v;
+                        };
+                        const setVal = (id, v) => {
+                            const e = document.getElementById(id);
+                            if (e && v) e.value = v;
+                        };
+                        setTxt("profileCardName", p.full_name);
+                        setTxt("profileCardEmail", p.email);
+                        setTxt("profileCardPhone", p.phone);
+                        const init = String(p.full_name || "KH").trim().slice(0, 2).toUpperCase();
+                        setTxt("profileCardInitials", init);
+                        setVal("profileFullNameInput", p.full_name);
+                        setVal("profilePhoneInput", p.phone);
+                        if (Array.isArray(p.addresses) && p.addresses[0]?.address) {
+                            setVal("profileAddressInput", p.addresses[0].address);
+                        }
+                    })
+                    .catch(() => {});
+
+                fetch("/api/v1/wallet/me", { headers: { Authorization: `Bearer ${token}` } })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((w) => renderCustomerWallet(w))
+                    .catch(() => {});
+            }
+
+            async function mutateCustomerWallet(kind) {
+                if (!token) {
+                    showToast("Vui lòng đăng nhập để sử dụng Ví.");
+                    return;
+                }
+                const amount = Number(document.getElementById("customerWalletAmount")?.value || 0);
+                if (!(amount > 0)) {
+                    showToast("Số tiền phải lớn hơn 0.");
+                    return;
+                }
+                const resp = await fetch(`/api/v1/wallet/${kind}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ amount }),
+                });
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    showToast(data.detail || "Thao tác ví thất bại.");
+                    return;
+                }
+                if (data.wallet) renderCustomerWallet(data.wallet);
+                showToast(kind === "topup" ? `✓ Đã nạp ${formatVND(amount)} vào ví!` : `✓ Đã rút ${formatVND(amount)}!`);
+            }
+
+            document.getElementById("customerWalletTopupBtn")?.addEventListener("click", () => mutateCustomerWallet("topup"));
+            document.getElementById("customerWalletWithdrawBtn")?.addEventListener("click", () => mutateCustomerWallet("withdraw"));
+
             if (form) {
                 form.removeAttribute("onsubmit");
                 form.addEventListener("submit", async function (e) {
                     e.preventDefault();
-                    const inputs = form.querySelectorAll("input");
-                    const fullName = inputs[0]?.value.trim();
-                    const phone = inputs[1]?.value.trim();
-                    const address = inputs[2]?.value.trim();
-                    const token = getToken();
+                    const fullName = document.getElementById("profileFullNameInput")?.value.trim();
+                    const phone = document.getElementById("profilePhoneInput")?.value.trim();
+                    const address = document.getElementById("profileAddressInput")?.value.trim();
                     if (!token) {
                         showToast("✓ Đã lưu hồ sơ (chế độ demo local).");
                         return;
@@ -572,21 +638,118 @@
 
         if (window.location.pathname === "/order-history") {
             const filterBtns = document.querySelectorAll(".flex.gap-2.mb-5 button");
-            const cards = document.querySelectorAll("section article");
+            const listWrap = document.getElementById("customerOrderHistoryList");
+            let currentFilterIdx = 0;
+
+            function applyOrderFilter() {
+                document.querySelectorAll("#customerOrderHistoryList article").forEach((card) => {
+                    const txt = card.textContent || "";
+                    const isDone = txt.includes("Đã hoàn tất") || txt.includes("DELIVERED") || txt.includes("COMPLETED");
+                    if (currentFilterIdx === 0) card.style.display = "";
+                    else if (currentFilterIdx === 1) card.style.display = !isDone && !txt.includes("CANCELLED") ? "" : "none";
+                    else card.style.display = isDone ? "" : "none";
+                });
+            }
+
             filterBtns.forEach((btn, idx) => {
                 btn.addEventListener("click", () => {
+                    currentFilterIdx = idx;
                     filterBtns.forEach((b) => {
                         b.className = "bg-white text-[#243b30] px-4 py-2 rounded-lg border border-[#e3e8df]";
                     });
                     btn.className = "bg-[#146345] text-white font-semibold px-4 py-2 rounded-lg border-0";
-                    cards.forEach((card) => {
-                        const txt = card.textContent || "";
-                        if (idx === 0) card.style.display = "";
-                        else if (idx === 1) card.style.display = txt.includes("Đang giao") ? "" : "none";
-                        else card.style.display = txt.includes("Đã hoàn tất") ? "" : "none";
-                    });
+                    applyOrderFilter();
                 });
             });
+
+            const token = getToken();
+            const reviewModal = document.getElementById("modal_order_review");
+            const reviewForm = document.getElementById("orderReviewForm");
+
+            async function loadRealOrders() {
+                if (!token || !listWrap) return;
+                try {
+                    const resp = await fetch("/api/v1/customer/orders", {
+                        headers: { Authorization: `Bearer ${token}` },
+                    });
+                    if (!resp.ok) return;
+                    const res = await resp.json();
+                    const items = res.items || [];
+                    if (!items.length) {
+                        listWrap.innerHTML = '<div class="rounded-2xl border border-[#e3e8df] bg-white p-6 text-center text-xs text-[#819087]">Bạn chưa có đơn hàng nào.</div>';
+                        return;
+                    }
+                    listWrap.innerHTML = items
+                        .map((o) => {
+                            const done = o.internal_status === "COMPLETED" || o.status === "DELIVERED";
+                            const reviewBtn = done
+                                ? o.reviewed
+                                    ? '<span class="text-[11px] font-semibold text-[#146345] bg-emerald-50 px-3 py-1.5 rounded-lg">✓ Đã đánh giá</span>'
+                                    : `<button type="button" data-review-order="${o.id}" class="rounded-xl border border-[#146345] text-[#146345] text-xs font-semibold px-3.5 py-2 bg-white cursor-pointer">⭐ Đánh giá</button>`
+                                : "";
+                            return `
+                            <article class="rounded-2xl border ${done ? "border-[#e3e8df]" : "border-[#146345]"} bg-white p-5 flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
+                                <div class="space-y-1 text-xs">
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-bold text-sm text-[#243b30]">#${o.order_code}</span>
+                                        <span class="bg-emerald-50 text-[#146345] font-bold px-2.5 py-0.5 rounded-full border border-emerald-200">${o.status}</span>
+                                    </div>
+                                    <div class="font-semibold text-[#243b30]">🏪 ${o.restaurant_name}</div>
+                                    <div class="text-[#819087]">${o.payment_method} (${o.payment_status}) • ${o.created_at || ""}</div>
+                                </div>
+                                <div class="flex items-center gap-3 w-full md:w-auto justify-between">
+                                    <div class="text-right">
+                                        <div class="text-[11px] text-[#819087]">Tổng tiền</div>
+                                        <div class="price text-base">${formatVND(o.total_amount)}</div>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        ${reviewBtn}
+                                        <a href="/tracking/${o.id}" class="rounded-xl bg-[#146345] text-white text-xs font-semibold px-4 py-2 no-underline">Theo dõi →</a>
+                                    </div>
+                                </div>
+                            </article>`;
+                        })
+                        .join("");
+
+                    listWrap.querySelectorAll("[data-review-order]").forEach((btn) => {
+                        btn.addEventListener("click", () => {
+                            const oid = btn.getAttribute("data-review-order");
+                            const hidden = document.getElementById("reviewOrderIdInput");
+                            if (hidden) hidden.value = oid || "";
+                            reviewModal?.showModal();
+                        });
+                    });
+                    applyOrderFilter();
+                } catch {
+                    // keep static fallback
+                }
+            }
+
+            if (reviewForm) {
+                reviewForm.addEventListener("submit", async (e) => {
+                    e.preventDefault();
+                    const oid = document.getElementById("reviewOrderIdInput")?.value;
+                    if (!oid || !token) return;
+                    const resp = await fetch(`/api/v1/customer/orders/${encodeURIComponent(oid)}/review`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                        body: JSON.stringify({
+                            restaurant_rating: Number(document.getElementById("reviewRestRating")?.value || 5),
+                            driver_rating: Number(document.getElementById("reviewDriverRating")?.value || 5),
+                            comment: document.getElementById("reviewCommentInput")?.value.trim() || null,
+                        }),
+                    });
+                    const data = await resp.json().catch(() => ({}));
+                    if (!resp.ok) {
+                        showToast(data.detail || "Không thể gửi đánh giá.");
+                        return;
+                    }
+                    reviewModal?.close();
+                    showToast("✓ Cảm ơn bạn đã đánh giá đơn hàng!");
+                    loadRealOrders();
+                });
+            }
+            loadRealOrders();
         }
     }
 

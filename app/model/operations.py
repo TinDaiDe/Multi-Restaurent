@@ -2,7 +2,7 @@
 from decimal import Decimal
 
 from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Column, DateTime,
-                        ForeignKey, Index, Integer, Numeric, String, UniqueConstraint)
+                        ForeignKey, Index, Integer, Numeric, SmallInteger, String, UniqueConstraint)
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.model.database import Base
@@ -119,4 +119,38 @@ class SystemConfig(Base):
     value = Column(String(120), nullable=False)
     unit = Column(String(32), nullable=True)
     description = Column(String(300), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class OrderReview(Base):
+    """Đánh giá chất lượng nhà hàng & tài xế sau khi hoàn tất đơn (migration 010)."""
+    __tablename__ = "order_reviews"
+    __table_args__ = (
+        CheckConstraint("restaurant_rating BETWEEN 1 AND 5", name="ck_review_restaurant_rating"),
+        CheckConstraint("driver_rating IS NULL OR (driver_rating BETWEEN 1 AND 5)", name="ck_review_driver_rating"),
+        Index("idx_order_reviews_restaurant_time", "restaurant_id", "created_at"),
+        Index("idx_order_reviews_driver_time", "driver_id", "created_at"),
+    )
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    order_id = Column(BigInteger, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, unique=True)
+    customer_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    restaurant_id = Column(BigInteger, ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False)
+    driver_id = Column(BigInteger, ForeignKey("drivers.id", ondelete="SET NULL"), nullable=True)
+    restaurant_rating = Column(SmallInteger, nullable=False)
+    driver_rating = Column(SmallInteger, nullable=True)
+    comment = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class LoginAttempt(Base):
+    """Theo dõi số lần đăng nhập sai liên tiếp để khóa tạm (MAX_LOGIN_ATTEMPTS)."""
+    __tablename__ = "login_attempts"
+    __table_args__ = (
+        CheckConstraint("failed_count >= 0", name="ck_login_attempts_nonneg"),
+    )
+
+    identifier = Column(String(160), primary_key=True)
+    failed_count = Column(Integer, nullable=False, default=0)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)

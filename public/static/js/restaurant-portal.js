@@ -88,9 +88,12 @@
 
     async function callTransitionApi(orderCode, targetStatus, reason) {
         try {
+            const token = localStorage.getItem("labep-token") || "";
+            const headers = { "Content-Type": "application/json" };
+            if (token) headers.Authorization = `Bearer ${token}`;
             const resp = await fetch(`/api/restaurant/orders/${encodeURIComponent(orderCode)}/transition`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers,
                 body: JSON.stringify({ target_status: targetStatus, reason: reason || null }),
             });
             if (!resp.ok) {
@@ -344,9 +347,12 @@
 
                 applyRowAvailabilityUI(row, nextState);
                 try {
+                    const token = localStorage.getItem("labep-token") || "";
+                    const headers = { "Content-Type": "application/json" };
+                    if (token) headers.Authorization = `Bearer ${token}`;
                     await fetch(`/api/restaurant/menu/${encodeURIComponent(itemId)}/availability`, {
                         method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
+                        headers,
                         body: JSON.stringify({ is_available: nextState }),
                     });
                 } catch (_) {
@@ -459,7 +465,9 @@
             let data = null;
 
             try {
-                const resp = await fetch(`/api/restaurant/revenue-summary?date_filter=${encodeURIComponent(dVal)}&shift=${encodeURIComponent(sVal)}`);
+                const token = localStorage.getItem("labep-token") || "";
+                const headers = token ? { Authorization: `Bearer ${token}` } : {};
+                const resp = await fetch(`/api/restaurant/revenue-summary?date_filter=${encodeURIComponent(dVal)}&shift=${encodeURIComponent(sVal)}`, { headers });
                 if (resp.ok) data = await resp.json();
             } catch (_) {
                 // Fallback local calculation

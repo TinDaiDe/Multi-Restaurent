@@ -11,7 +11,13 @@ from starlette.concurrency import run_in_threadpool
 from app.model.database import SessionLocal, get_db
 from app.model.entities import Driver, Order, Restaurant, User, UserRole, UserStatus, utcnow
 from app.model.operations import AuditLog, DriverOffer
-from app.schemas.operations import CancelOrderPayload, FeeSettingsPayload, UserStatusPayload
+from app.schemas.operations import (
+    CancelOrderPayload,
+    FeeSettingsPayload,
+    UserStatusPayload,
+    VoucherCreatePayload,
+    VoucherUpdatePayload,
+)
 from app.services import admin as service, driver as driver_service, gps_hub
 from app.services.auth import current_admin, require_role, token_user_id
 from app.services.customer import TERMINAL, customer_status, distance_km, number
@@ -67,9 +73,30 @@ def incidents(kind: Literal["CANCELLED", "UNASSIGNED", "DELAYED", "NO_DRIVER_ACC
             "page": page, "page_size": page_size, "total": total, "total_pages": (total + page_size - 1) // page_size}
 
 
+@router.post("/orders/auto-expire-pending")
+def auto_expire_pending(timeout_seconds: int | None = Query(None, ge=1, le=86400),
+                        actor: User = Depends(current_admin), db: Session = Depends(get_db)):
+    return service.auto_expire_pending_orders(db, actor, timeout_seconds=timeout_seconds)
+
+
 @router.post("/orders/{order_id}/cancel")
 def cancel_order(order_id: int, payload: CancelOrderPayload, actor: User = Depends(current_admin), db: Session = Depends(get_db)):
     return service.cancel_order(db, actor, order_id, payload.reason)
+
+
+@router.get("/vouchers")
+def list_admin_vouchers(db: Session = Depends(get_db)):
+    return service.list_vouchers(db)
+
+
+@router.post("/vouchers", status_code=201)
+def create_admin_voucher(payload: VoucherCreatePayload, actor: User = Depends(current_admin), db: Session = Depends(get_db)):
+    return service.create_voucher(db, actor, payload)
+
+
+@router.patch("/vouchers/{code}")
+def update_admin_voucher(code: str, payload: VoucherUpdatePayload, actor: User = Depends(current_admin), db: Session = Depends(get_db)):
+    return service.update_voucher(db, actor, code, payload)
 
 
 @router.get("/audit-logs")

@@ -1,43 +1,43 @@
 {% extends "layouts/admin_layout.html" %}
-{% block title %}Cấu hình phí & Hoa hồng — System Admin Portal{% endblock %}
+{% block title %}Cấu hình phí, Hoa hồng & Voucher — System Admin Portal{% endblock %}
 {% block content %}
-{# FR-22: System Admin cấu hình phí giao hàng và tỷ lệ hoa hồng #}
+{# FR-22: System Admin cấu hình phí giao hàng, tỷ lệ hoa hồng và voucher #}
 <div class="mb-6">
-    <div class="eyebrow">Quản trị viên hệ thống • FR-22 (Billing Configuration)</div>
-    <h1 class="text-2xl font-extrabold text-[#243b30] mt-1">Cấu hình Biểu phí Giao hàng & Tỷ lệ Hoa hồng</h1>
-    <p class="text-xs text-[#819087]">Thiết lập công thức tính phí vận chuyển theo khoảng cách và tỷ lệ chiết khấu đối với Nhà hàng & Tài xế.</p>
+    <div class="eyebrow">Quản trị viên hệ thống • FR-22 (Billing & Voucher Configuration)</div>
+    <h1 class="text-2xl font-extrabold text-[#243b30] mt-1">Cấu hình Biểu phí Giao hàng, Hoa hồng & Voucher</h1>
+    <p class="text-xs text-[#819087]">Thiết lập công thức tính phí vận chuyển, tỷ lệ chiết khấu và mã khuyến mãi trên toàn hệ thống.</p>
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
     <section class="rounded-2xl border border-[#e3e8df] bg-white p-6 space-y-4">
         <h2 class="text-base font-bold text-[#243b30] m-0">1. Công thức Phí giao hàng (Delivery Fee Rules)</h2>
-        <form class="space-y-4 text-xs" onsubmit="event.preventDefault();">
+        <form id="feeConfigForm1" class="space-y-4 text-xs">
             <div>
                 <label class="block font-semibold mb-1">Phí mở cửa cơ bản (2.0 km đầu tiên)</label>
-                <input type="number" value="15000" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                <input id="cfgBaseFee" type="number" value="15000" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
             </div>
             <div>
                 <label class="block font-semibold mb-1">Đơn giá mỗi km tiếp theo (VNĐ/km)</label>
-                <input type="number" value="5000" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                <input id="cfgPerKmFee" type="number" value="5000" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
             </div>
             <div>
-                <label class="block font-semibold mb-1">Hệ số phụ phí giờ cao điểm / thời tiết xấu</label>
-                <input type="text" value="1.20" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                <label class="block font-semibold mb-1">Phụ phí khung giờ đêm (VNĐ, 22h–06h)</label>
+                <input id="cfgNightSurcharge" type="number" value="0" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
             </div>
-            <button type="submit" class="rounded-xl bg-[#146345] text-white font-bold px-5 py-2.5 border-0">Cập nhật biểu phí giao hàng</button>
+            <button type="submit" class="rounded-xl bg-[#146345] text-white font-bold px-5 py-2.5 border-0 cursor-pointer">Cập nhật biểu phí giao hàng</button>
         </form>
     </section>
 
     <section class="rounded-2xl border border-[#e3e8df] bg-white p-6 space-y-4">
         <h2 class="text-base font-bold text-[#243b30] m-0">2. Tỷ lệ Chiết khấu & Quyết toán (Commission Rates)</h2>
-        <form class="space-y-4 text-xs" onsubmit="event.preventDefault();">
+        <form id="feeConfigForm2" class="space-y-4 text-xs">
             <div>
                 <label class="block font-semibold mb-1">Tỷ lệ hoa hồng thu từ Nhà hàng (% trên giá trị món)</label>
-                <input type="number" value="15" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                <input id="cfgRestRate" type="number" value="15" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
             </div>
             <div>
                 <label class="block font-semibold mb-1">Tỷ lệ chiết khấu thu từ Tài xế (% trên cước vận chuyển)</label>
-                <input type="number" value="10" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
+                <input id="cfgDriverRate" type="number" value="10" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5">
             </div>
             <div>
                 <label class="block font-semibold mb-1">Chu kỳ đối soát tự động (Billing Settlement)</label>
@@ -46,9 +46,56 @@
                     <option>Hàng tuần vào thứ Hai</option>
                 </select>
             </div>
-            <button type="submit" class="rounded-xl bg-[#146345] text-white font-bold px-5 py-2.5 border-0">Lưu cấu hình hoa hồng</button>
+            <button type="submit" class="rounded-xl bg-[#146345] text-white font-bold px-5 py-2.5 border-0 cursor-pointer">Lưu cấu hình hoa hồng</button>
         </form>
     </section>
 </div>
-{% endblock %}
 
+<section id="adminVoucherSection" class="mt-6 rounded-2xl border border-[#e3e8df] bg-white p-6 space-y-4">
+    <h2 class="text-base font-bold text-[#243b30] m-0">3. Quản lý Mã Khuyến Mãi (Vouchers)</h2>
+    <form id="adminVoucherForm" class="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs items-end">
+        <div>
+            <label class="block font-semibold mb-1">Mã Voucher</label>
+            <input id="vCodeInput" type="text" placeholder="LABEP20" required class="w-full rounded-xl border border-[#e1e7df] px-3 py-2 uppercase">
+        </div>
+        <div>
+            <label class="block font-semibold mb-1">Loại giảm</label>
+            <select id="vTypeSelect" class="w-full rounded-xl border border-[#e1e7df] px-3 py-2 bg-white">
+                <option value="FIXED">FIXED (VNĐ)</option>
+                <option value="PERCENT">PERCENT (%)</option>
+            </select>
+        </div>
+        <div>
+            <label class="block font-semibold mb-1">Mức giảm</label>
+            <input id="vAmountInput" type="number" min="1" value="15000" required class="w-full rounded-xl border border-[#e1e7df] px-3 py-2">
+        </div>
+        <div>
+            <label class="block font-semibold mb-1">Đơn tối thiểu</label>
+            <input id="vMinSubtotalInput" type="number" min="0" value="50000" class="w-full rounded-xl border border-[#e1e7df] px-3 py-2">
+        </div>
+        <div>
+            <label class="block font-semibold mb-1">Lượt tối đa</label>
+            <input id="vUsageLimitInput" type="number" min="1" placeholder="Không giới hạn" class="w-full rounded-xl border border-[#e1e7df] px-3 py-2">
+        </div>
+        <button type="submit" class="rounded-xl bg-[#146345] text-white font-bold px-4 py-2 border-0 cursor-pointer">+ Tạo Voucher</button>
+    </form>
+
+    <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+            <thead>
+                <tr class="bg-[#f7f8f5] border-b border-[#e3e8df] text-[#73907a] uppercase">
+                    <th class="p-3">Mã</th>
+                    <th class="p-3">Loại & Giá trị</th>
+                    <th class="p-3">Đơn tối thiểu</th>
+                    <th class="p-3">Đã dùng / Giới hạn</th>
+                    <th class="p-3">Trạng thái</th>
+                    <th class="p-3 text-right">Thao tác</th>
+                </tr>
+            </thead>
+            <tbody id="adminVoucherTableBody" class="divide-y divide-[#edf0e9]">
+                <tr><td colspan="6" class="p-4 text-center text-[#819087]">Đăng nhập Admin để xem & quản lý voucher từ CSDL.</td></tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

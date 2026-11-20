@@ -9,18 +9,40 @@
             <button class="h-8 w-8 rounded-full bg-[#f0f4ed] text-[#243b30] font-bold">×</button>
         </form>
     </div>
-    <form class="space-y-4 text-sm" onsubmit="event.preventDefault(); document.getElementById('modal_login').close();">
+    <div id="loginErrorMsg" class="hidden mb-3 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-semibold"></div>
+    <form id="loginModalForm" class="space-y-4 text-sm">
         <div>
             <label class="block text-xs font-semibold text-[#243b30] mb-1">Email hoặc Số điện thoại</label>
-            <input type="text" placeholder="customer@labep.vn" value="khachhang@labep.vn" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5 text-sm">
+            <input id="loginUsernameInput" type="text" placeholder="khachhang@labep.vn" value="khachhang@labep.vn" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5 text-sm">
         </div>
         <div>
             <label class="block text-xs font-semibold text-[#243b30] mb-1">Mật khẩu</label>
-            <input type="password" value="••••••••" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5 text-sm">
+            <input id="loginPasswordInput" type="password" value="12345678" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5 text-sm">
         </div>
         <div>
-            <label class="block text-xs font-semibold text-[#243b30] mb-1">Vai trò truy cập (RBAC Role - NFR-11)</label>
-            <select id="loginRoleSelect" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5 text-sm bg-white" onchange="if(this.value) window.location.href=this.value">
+            <label class="block text-xs font-semibold text-[#243b30] mb-1">Đăng nhập nhanh tài khoản mẫu (Demo 4 vai trò)</label>
+            <div class="grid grid-cols-2 gap-2 text-[11px]">
+                <button type="button" data-quick-login="khachhang@labep.vn" data-quick-pass="12345678" data-quick-redirect="/"
+                    class="rounded-lg border border-[#e1e7df] bg-[#f7f8f5] hover:bg-[#eef4eb] px-2.5 py-2 font-semibold text-[#243b30] text-left cursor-pointer">
+                    🛍️ Khách hàng<br><span class="text-[#819087] font-normal">khachhang@labep.vn</span>
+                </button>
+                <button type="button" data-quick-login="partner@bepnha.vn" data-quick-pass="12345678" data-quick-redirect="/restaurant/orders"
+                    class="rounded-lg border border-[#e1e7df] bg-[#f7f8f5] hover:bg-[#eef4eb] px-2.5 py-2 font-semibold text-[#243b30] text-left cursor-pointer">
+                    🏪 Chủ quán<br><span class="text-[#819087] font-normal">partner@bepnha.vn</span>
+                </button>
+                <button type="button" data-quick-login="driver@labep.vn" data-quick-pass="12345678" data-quick-redirect="/driver/order-board"
+                    class="rounded-lg border border-[#e1e7df] bg-[#f7f8f5] hover:bg-[#eef4eb] px-2.5 py-2 font-semibold text-[#243b30] text-left cursor-pointer">
+                    🛵 Tài xế<br><span class="text-[#819087] font-normal">driver@labep.vn</span>
+                </button>
+                <button type="button" data-quick-login="admin@labep.vn" data-quick-pass="12345678" data-quick-redirect="/admin/dashboard"
+                    class="rounded-lg border border-[#e1e7df] bg-[#f7f8f5] hover:bg-[#eef4eb] px-2.5 py-2 font-semibold text-[#243b30] text-left cursor-pointer">
+                    🛡️ Admin<br><span class="text-[#819087] font-normal">admin@labep.vn</span>
+                </button>
+            </div>
+        </div>
+        <div>
+            <label class="block text-xs font-semibold text-[#243b30] mb-1">Chuyển nhanh giao diện (Preview URL)</label>
+            <select id="loginRoleSelect" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2.5 text-sm bg-white">
                 <option value="/">CUSTOMER — Khách hàng đặt món</option>
                 <option value="/restaurant/orders">RESTAURANT_MANAGER — Quản lý nhà hàng</option>
                 <option value="/driver/order-board">DRIVER — Tài xế giao hàng</option>
@@ -31,11 +53,11 @@
             <label class="inline-flex items-center gap-1.5">
                 <input type="checkbox" checked class="accent-[#146345]"> Duy trì phiên JWT
             </label>
-            <button type="button" class="text-[#146345] font-semibold bg-transparent border-0" onclick="document.getElementById('modal_login').close(); document.getElementById('modal_register')?.showModal();">Chưa có tài khoản? Đăng ký</button>
+            <button type="button" class="text-[#146345] font-semibold bg-transparent border-0 cursor-pointer" onclick="document.getElementById('modal_login').close(); document.getElementById('modal_register')?.showModal();">Chưa có tài khoản? Đăng ký</button>
         </div>
         <div class="flex justify-end gap-2 pt-2">
-            <button type="button" onclick="document.getElementById('modal_login').close()" class="rounded-xl border border-[#e1e7df] px-4 py-2.5 text-xs font-semibold text-[#243b30]">Đóng</button>
-            <button type="submit" class="rounded-xl bg-[#146345] px-5 py-2.5 text-xs font-semibold text-white">Đăng nhập</button>
+            <button type="button" onclick="document.getElementById('modal_login').close()" class="rounded-xl border border-[#e1e7df] px-4 py-2.5 text-xs font-semibold">Đóng</button>
+            <button type="submit" class="rounded-xl bg-[#146345] px-5 py-2.5 text-xs font-semibold text-white cursor-pointer">Đăng nhập</button>
         </div>
     </form>
 </dialog>

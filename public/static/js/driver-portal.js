@@ -785,15 +785,91 @@
     function initEarningsPage() {
         if (window.location.pathname !== "/driver/earnings") return;
 
-        apiFetch("/api/v1/driver/earnings")
-            .then((data) => {
-                if (!data) return;
-                checkWalletThreshold(data.wallet_available_balance);
-                const cards = document.querySelectorAll(".grid.grid-cols-3 .text-lg");
-                if (cards[0]) cards[0].textContent = formatVND(data.net_earnings);
-                if (cards[2]) cards[2].textContent = formatVND(data.wallet_available_balance);
-            })
-            .catch(() => {});
+        function renderWalletSnapshot(w) {
+            if (!w) return;
+            checkWalletThreshold(w.available_balance);
+            const elLocked = document.getElementById("driverLockedBalanceVal");
+            const elAvail = document.getElementById("driverAvailableBalanceVal");
+            if (elLocked) elLocked.textContent = formatVND(w.locked_balance);
+            if (elAvail) elAvail.textContent = formatVND(w.available_balance);
+            const txList = document.getElementById("driverWalletTxList");
+            if (txList && Array.isArray(w.transactions)) {
+                txList.innerHTML = w.transactions.length
+                    ? w.transactions
+                          .slice(0, 5)
+                          .map(
+                              (tx) =>
+                                  `<div class="flex justify-between"><span>${tx.description || tx.tx_type}</span><b class="${
+                                      tx.amount >= 0 ? "text-[#146345]" : "text-red-700"
+                                  }">${tx.amount >= 0 ? "+" : ""}${formatVND(tx.amount)}</b></div>`
+                          )
+                          .join("")
+                    : "<div>Chưa có biến động ví gần đây.</div>";
+            }
+        }
+
+        async function refreshEarningsAndWallet() {
+            try {
+                const [earn, wallet] = await Promise.all([
+                    apiFetch("/api/v1/driver/earnings"),
+                    apiFetch("/api/v1/wallet/me"),
+                ]);
+                if (earn) {
+                    const elNet = document.getElementById("driverNetEarningVal");
+                    const elCnt = document.getElementById("driverTripCountText");
+                    if (elNet) elNet.textContent = formatVND(earn.net_earnings);
+                    if (elCnt) elCnt.textContent = `${earn.trips_count ?? (earn.trips || []).length} chuyến hoàn tất`;
+                    const list = document.getElementById("driverEarningsList");
+                    if (list && Array.isArray(earn.trips) && earn.trips.length) {
+                        list.innerHTML = earn.trips
+                            .map(
+                                (t) => `
+                            <div class="p-4 flex items-center justify-between">
+                                <div>
+                                    <div class="font-bold text-[#243b30]">#${t.order_code} • Chuyến #${t.order_id}</div>
+                                    <div class="text-[#819087] mt-0.5">${t.settled_at || "Đã quyết toán"} • Quãng đường: ${t.distance_km ?? "—"} km • COD thu: ${formatVND(t.cod_collected || 0)}</div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="font-extrabold text-sm text-[#146345]">+${formatVND(t.net_earning)}</div>
+                                    <span class="text-[10px] bg-emerald-50 text-[#146345] px-2 py-0.5 rounded font-semibold">DELIVERED</span>
+                                </div>
+                            </div>`
+                            )
+                            .join("");
+                    }
+                }
+                if (wallet) renderWalletSnapshot(wallet);
+            } catch {
+                // ignore offline demo mode
+            }
+        }
+
+        async function mutateWallet(kind) {
+            const amount = Number(document.getElementById("driverWalletAmount")?.value || 0);
+            if (!(amount > 0)) {
+                showToast("Nhập số tiền hợp lệ.", "warning");
+                return;
+            }
+            if (!getToken()) {
+                showToast("Đăng nhập tài xế trước khi thao tác ví.", "warning");
+                return;
+            }
+            try {
+                const res = await apiFetch(`/api/v1/wallet/${kind}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ amount }),
+                });
+                if (res && res.wallet) renderWalletSnapshot(res.wallet);
+                showToast(kind === "topup" ? `✓ Đã nạp ${formatVND(amount)} vào ví tài xế!` : `✓ Đã rút ${formatVND(amount)}!`, "success");
+            } catch (err) {
+                showToast(err.message, "danger");
+            }
+        }
+
+        document.getElementById("driverWalletTopupBtn")?.addEventListener("click", () => mutateWallet("topup"));
+        document.getElementById("driverWalletWithdrawBtn")?.addEventListener("click", () => mutateWallet("withdraw"));
+        if (getToken()) refreshEarningsAndWallet();
     }
 
     document.addEventListener("DOMContentLoaded", function () {

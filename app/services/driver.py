@@ -199,7 +199,8 @@ def issue_offers(db, driver):
             base_filters.append(Order.id.not_in(created_ids))
 
         if use_pg:
-            within_expr, dist_km_expr = _spatial_within_and_distance(db, Restaurant.geom, driver.geom, radius_km)
+            driver_pt = func.ST_SetSRID(func.ST_MakePoint(float(driver.current_longitude), float(driver.current_latitude)), 4326)
+            within_expr, dist_km_expr = _spatial_within_and_distance(db, Restaurant.geom, driver_pt, radius_km)
             stmt = (
                 select(Order.id)
                 .join(Restaurant, Restaurant.id == Order.restaurant_id)
@@ -250,7 +251,15 @@ def dispatch_order_to_nearby_drivers(db, order_id: int) -> list[int]:
         return []
     restaurant = db.get(Restaurant, order.restaurant_id)
     delivery = db.scalar(select(Delivery).where(Delivery.order_id == order.id))
-    if not restaurant or not restaurant.is_active or not delivery or delivery.driver_id is not None or delivery.status != DeliveryStatus.BROADCASTING:
+    if (
+        not restaurant
+        or not restaurant.is_active
+        or restaurant.latitude is None
+        or restaurant.longitude is None
+        or not delivery
+        or delivery.driver_id is not None
+        or delivery.status != DeliveryStatus.BROADCASTING
+    ):
         return []
 
     cfg = get_dispatch_config(db)
@@ -287,7 +296,8 @@ def dispatch_order_to_nearby_drivers(db, order_id: int) -> list[int]:
             ~locked_wallet,
         ]
         if use_pg:
-            within_expr, dist_km_expr = _spatial_within_and_distance(db, Driver.geom, restaurant.geom, radius_km)
+            rest_pt = func.ST_SetSRID(func.ST_MakePoint(float(restaurant.longitude), float(restaurant.latitude)), 4326)
+            within_expr, dist_km_expr = _spatial_within_and_distance(db, Driver.geom, rest_pt, radius_km)
             stmt = (
                 select(Driver.id)
                 .join(User, User.id == Driver.user_id)
@@ -411,6 +421,9 @@ def record_location(db, user, payload) -> dict:
         and implied_speed_kmh > cfg["max_plausible_speed_kmh"]
         and (moved_km or 0) > 0.5
     )
+    if speed_val is not None:
+        # Clamp to NUMERIC(6, 2) max (9999.99) so extreme GPS jumps log safely in PostgreSQL.
+        speed_val = round(min(float(speed_val), 9999.99), 2)
 
     driver.current_latitude = payload.latitude
     driver.current_longitude = payload.longitude

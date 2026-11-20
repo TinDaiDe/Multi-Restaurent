@@ -2,7 +2,15 @@
 
 FastAPI + Jinja2 + SQLAlchemy, PostgreSQL/PostGIS. Cần Python 3.10+ và Docker Desktop.
 
-## Chạy nhanh
+## Chạy nhanh bằng Docker Full-Stack (khớp Mục 6.1.3)
+
+```bash
+docker compose up --build -d
+```
+
+App FastAPI tự động đợi `postgres-gis` healthy, chạy toàn bộ migration (`001`–`010` via `scripts/docker_entrypoint.py`) và phục vụ tại `http://127.0.0.1:8000` (Swagger: `http://127.0.0.1:8000/docs`). Đặt `AUTO_SEED=true` nếu muốn tự nạp bộ seed đầy đủ 50+ món khi khởi chạy.
+
+## Chạy nhanh (Local Python + PostgreSQL Container)
 
 1. Cài dependency:
 
@@ -73,10 +81,11 @@ FastAPI + Jinja2 + SQLAlchemy, PostgreSQL/PostGIS. Cần Python 3.10+ và Docker
 - [Hướng dẫn 16 API khách hàng](docs/CUSTOMER_API.md): body, response, lỗi, tùy chọn món, tọa độ, WebSocket.
 - [Kết quả kiểm tra code và giới hạn tích hợp](docs/CODE_REVIEW.md).
 - [Postman Collection](docs/customer-api.postman_collection.json): import và điền biến `token`.
-- `Routers/AuthAPI.py` & `app/schemas/auth.py`: 5 API Xác thực & Upload dùng chung (STT 17–21: `register`, `login`, `logout`, `refresh`, `common/upload`) + phục vụ tệp upload.
-- `Routers/CustomerAPI.py`: 15 HTTP endpoints + 1 WebSocket (`/ws/orders/{order_id}/tracking`) (STT 1–16).
-- `Routers/Restaurant.py`, `app/services/merchant.py`, `app/schemas/merchant.py`: 11 API Nhà hàng (STT 22–32) kết nối PostgreSQL/PostGIS + WebSocket `/ws/restaurant/orders`.
-- `Routers/DriverAPI.py`, `Routers/AdminAPI.py`: 16 API Tài xế & Admin (STT 33–48) và endpoint đọc ảnh giao hàng có quyền.
+- `Routers/AuthAPI.py` & `app/schemas/auth.py`: 5 API Xác thực & Upload dùng chung (STT 17–21: `register`, `login` có khóa tạm sau `MAX_LOGIN_ATTEMPTS=5`, `logout`, `refresh`, `common/upload`) + phục vụ tệp upload.
+- `Routers/WalletAPI.py`: Ví nội bộ (`GET /api/v1/wallet/me`, `POST /api/v1/wallet/topup`, `POST /api/v1/wallet/withdraw`) & cấp Sandbox Payment Token (`POST /api/v1/payments/sandbox/token`).
+- `Routers/CustomerAPI.py`: 15 HTTP endpoints + WebSocket (`/ws/orders/{order_id}/tracking`) + đánh giá sau giao hàng (`POST /orders/{id}/review`, `GET /restaurants/{id}/reviews`) & `GET /vouchers`.
+- `Routers/Restaurant.py`, `app/services/merchant.py`, `app/schemas/merchant.py`: 11 API Nhà hàng (STT 22–32) kết nối PostgreSQL/PostGIS + WebSocket `/ws/restaurant/orders` + tự phát điều phối tài xế khi xác nhận/sẵn sàng món.
+- `Routers/DriverAPI.py`, `Routers/AdminAPI.py`: 16 API Tài xế & Admin (STT 33–48), cấu hình điều phối/GPS `GET /dispatch-config`, lộ trình `GET /orders/{id}/route-history`, WebSocket `/ws/driver/live` & `/ws/admin/dispatch-map`, quản lý Voucher (`/admin/vouchers`), tự hủy đơn chờ quá `300s` (`POST /admin/orders/auto-expire-pending`) và đọc ảnh giao hàng có quyền.
 - `app/services/driver.py`, `admin.py`, `finance.py`, `fees.py`, `merchant.py`: điều phối, quyết toán, hoàn ví, can thiệp, biểu phí.
 - `app/services/customer.py`: tính giá, voucher, tạo đơn (COD, WALLET, VNPAY/MOMO với `payment_token`), dữ liệu theo dõi.
 - `app/schemas/customer.py`: kiểm tra dữ liệu đầu vào.

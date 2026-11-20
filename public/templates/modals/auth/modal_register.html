@@ -9,19 +9,20 @@
             <button class="h-8 w-8 rounded-full bg-[#f0f4ed] text-[#243b30] font-bold">×</button>
         </form>
     </div>
-    <form class="space-y-3.5 text-sm" onsubmit="event.preventDefault(); document.getElementById('modal_register').close();">
+    <div id="registerErrorMsg" class="hidden mb-3 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-semibold"></div>
+    <form id="registerModalForm" class="space-y-3.5 text-sm">
         <div>
             <label class="block text-xs font-semibold text-[#243b30] mb-1">Họ và tên</label>
-            <input type="text" placeholder="Nguyễn Văn A" required class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2 text-sm">
+            <input id="regFullNameInput" type="text" placeholder="Nguyễn Văn A" required class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2 text-sm">
         </div>
         <div class="grid grid-cols-2 gap-3">
             <div>
                 <label class="block text-xs font-semibold text-[#243b30] mb-1">Số điện thoại</label>
-                <input type="tel" placeholder="0901234567" required class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2 text-sm">
+                <input id="regPhoneInput" type="tel" placeholder="0901234567" required class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2 text-sm">
             </div>
             <div>
                 <label class="block text-xs font-semibold text-[#243b30] mb-1">Loại tài khoản</label>
-                <select class="w-full rounded-xl border border-[#e1e7df] px-3 py-2 text-sm bg-white">
+                <select id="regRoleSelect" class="w-full rounded-xl border border-[#e1e7df] px-3 py-2 text-sm bg-white">
                     <option value="CUSTOMER">Khách hàng</option>
                     <option value="RESTAURANT_MANAGER">Đối tác Nhà hàng</option>
                     <option value="DRIVER">Tài xế giao hàng</option>
@@ -30,15 +31,15 @@
         </div>
         <div>
             <label class="block text-xs font-semibold text-[#243b30] mb-1">Email</label>
-            <input type="email" placeholder="ban@email.com" required class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2 text-sm">
+            <input id="regEmailInput" type="email" placeholder="ban@email.com" required class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2 text-sm">
         </div>
         <div>
-            <label class="block text-xs font-semibold text-[#243b30] mb-1">Mật khẩu (Băm Bcrypt/Argon2 - NFR-14)</label>
-            <input type="password" placeholder="Tối thiểu 8 ký tự" required class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2 text-sm">
+            <label class="block text-xs font-semibold text-[#243b30] mb-1">Mật khẩu (Băm an toàn - NFR-14)</label>
+            <input id="regPasswordInput" type="password" placeholder="Tối thiểu 8 ký tự" required minlength="6" class="w-full rounded-xl border border-[#e1e7df] px-3.5 py-2 text-sm">
         </div>
         <div class="flex justify-end gap-2 pt-2">
             <button type="button" onclick="document.getElementById('modal_register').close()" class="rounded-xl border border-[#e1e7df] px-4 py-2 text-xs font-semibold">Hủy</button>
-            <button type="submit" class="rounded-xl bg-[#146345] px-5 py-2 text-xs font-semibold text-white">Tạo tài khoản</button>
+            <button type="submit" class="rounded-xl bg-[#146345] px-5 py-2 text-xs font-semibold text-white cursor-pointer">Tạo tài khoản</button>
         </div>
     </form>
 </dialog>

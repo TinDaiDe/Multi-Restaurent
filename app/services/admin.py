@@ -6,9 +6,10 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from sqlalchemy import and_, case, exists, func, or_, select, update
 
+from app.model.customer import Voucher
 from app.model.entities import (Delivery, DeliveryStatus, Driver, Order, OrderStatus, Payment, PaymentStatus,
                                 Restaurant, User, UserRole, UserStatus, WalletOwner, WalletTxType, utcnow)
-from app.model.operations import AuditLog, DriverOffer
+from app.model.operations import AuditLog, DriverOffer, SystemConfig
 from app.services import audit, gps_hub
 from app.services.auth import require_role
 from app.services.customer import TERMINAL, customer_status, number
@@ -185,3 +186,91 @@ def overview(db, start_date, end_date):
             "restaurant_commission_revenue": number(merchant_fees), "driver_commission_revenue": number(driver_fees),
             "platform_fee_revenue": number(merchant_fees + driver_fees), "voucher_subsidy": number(discounts),
             "net_fee_after_vouchers": number(merchant_fees + driver_fees - discounts), "currency": "VND"}
+
+
+def _voucher_data(v: Voucher) -> dict:
+    return {
+        "code": v.code,
+        "discount_type": v.discount_type,
+        "amount": number(v.amount),
+        "min_subtotal": number(v.min_subtotal),
+        "max_discount": number(v.max_discount),
+        "starts_at": v.starts_at.isoformat() if v.starts_at else None,
+        "expires_at": v.expires_at.isoformat() if v.expires_at else None,
+        "is_active": bool(v.is_active),
+        "usage_limit": v.usage_limit,
+        "used_count": v.used_count,
+    }
+
+
+def list_vouchers(db) -> dict:
+    rows = list(db.scalars(select(Voucher).order_by(Voucher.code.asc())))
+    return {"items": [_voucher_data(v) for v in rows], "total": len(rows)}
+
+
+def create_voucher(db, actor, payload) -> dict:
+    code = payload.code.strip().upper()
+    if db.get(Voucher, code) is not None:
+        raise HTTPException(409, f"Mã voucher '{code}' đã tồn tại.")
+    voucher = Voucher(
+        code=code,
+        discount_type=payload.discount_type,
+        amount=payload.amount,
+        min_subtotal=payload.min_subtotal,
+        max_discount=payload.max_discount,
+        starts_at=payload.starts_at,
+        expires_at=payload.expires_at,
+        is_active=payload.is_active,
+        usage_limit=payload.usage_limit,
+        used_count=0,
+    )
+    db.add(voucher)
+    audit.record(db, actor.id, "VOUCHER_CREATED", "voucher", code, after={"discount_type": payload.discount_type, "amount": number(payload.amount)})
+    db.commit()
+    db.refresh(voucher)
+    return _voucher_data(voucher)
+
+
+def update_voucher(db, actor, code: str, payload) -> dict:
+    clean_code = code.strip().upper()
+    voucher = db.scalar(select(Voucher).where(Voucher.code == clean_code).with_for_update())
+    if voucher is None:
+        raise HTTPException(404, f"Không tìm thấy voucher '{clean_code}'.")
+    before = _voucher_data(voucher)
+    for key, val in payload.model_dump(exclude_unset=True).items():
+        if key == "amount" and val is not None and voucher.discount_type == "PERCENT" and val > Decimal("100"):
+            raise HTTPException(422, "Voucher phần trăm không được vượt quá 100%.")
+        setattr(voucher, key, val)
+    audit.record(db, actor.id, "VOUCHER_UPDATED", "voucher", clean_code, before=before, after=_voucher_data(voucher))
+    db.commit()
+    db.refresh(voucher)
+    return _voucher_data(voucher)
+
+
+def auto_expire_pending_orders(db, actor, timeout_seconds: int | None = None) -> dict:
+    """Cancel PENDING_CONFIRMATION orders older than RESTAURANT_ACCEPT_TIMEOUT_SEC (300s)."""
+    if timeout_seconds is None:
+        cfg = db.get(SystemConfig, "RESTAURANT_ACCEPT_TIMEOUT_SEC")
+        try:
+            timeout_seconds = int(float(cfg.value)) if cfg else 300
+        except (TypeError, ValueError):
+            timeout_seconds = 300
+    cutoff = utcnow() - timedelta(seconds=timeout_seconds)
+    stale_ids = list(
+        db.scalars(
+            select(Order.id)
+            .where(Order.status == OrderStatus.PENDING_CONFIRMATION, Order.created_at <= cutoff)
+            .order_by(Order.created_at.asc(), Order.id.asc())
+        )
+    )
+    expired_ids: list[int] = []
+    reason = f"Tự động hủy do nhà hàng không xác nhận trong {timeout_seconds} giây."
+    for oid in stale_ids:
+        res = cancel_order(db, actor, oid, reason)
+        if not res.get("idempotent"):
+            expired_ids.append(oid)
+    return {
+        "timeout_seconds": timeout_seconds,
+        "expired_count": len(expired_ids),
+        "expired_order_ids": expired_ids,
+    }

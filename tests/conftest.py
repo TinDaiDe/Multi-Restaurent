@@ -10,7 +10,9 @@ from sqlalchemy.orm import sessionmaker
 from app.model.database import get_db
 from app.services.auth import issue_token
 from mainsever import app
+import Routers.AdminAPI as admin_router
 import Routers.CustomerAPI as customer_router
+import Routers.DriverAPI as driver_router
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,8 +36,9 @@ def engine():
             for name in ("001_initial_core_entities.sql", "002_seed_sample_data.sql",
                          "003_transaction_and_wallet_entities.sql", "004_customer_api.sql",
                          "005_customer_demo_voucher.sql", "006_driver_admin_api.sql",
-                         "007_auth_and_merchant_api.sql", "009_gps_tracking_and_dispatch_config.sql"):
-                conn.execute(text((ROOT / "migrations" / name).read_text()))
+                         "007_auth_and_merchant_api.sql", "009_gps_tracking_and_dispatch_config.sql",
+                         "010_complete_features.sql"):
+                conn.execute(text((ROOT / "migrations" / name).read_text(encoding="utf-8")))
         yield engine
     finally:
         with engine.begin() as conn:
@@ -46,6 +49,7 @@ def engine():
 @pytest.fixture()
 def client(engine, monkeypatch, tmp_path):
     monkeypatch.setenv("DELIVERY_PROOF_DIR", str(tmp_path / "proofs"))
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
     monkeypatch.setenv("AUTH_SECRET", "test-secret-used-only-in-automated-tests-12345")
     # API commits are allowed, but each test is contained in an outer rollback.
     connection = engine.connect()
@@ -56,6 +60,8 @@ def client(engine, monkeypatch, tmp_path):
             yield session
     app.dependency_overrides[get_db] = override_db
     monkeypatch.setattr(customer_router, "SessionLocal", factory)
+    monkeypatch.setattr(driver_router, "SessionLocal", factory)
+    monkeypatch.setattr(admin_router, "SessionLocal", factory)
     with TestClient(app) as client:
         client.headers["Authorization"] = "Bearer " + issue_token(4)
         client.db_factory = factory
