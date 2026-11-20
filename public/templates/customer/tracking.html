@@ -2,73 +2,62 @@
 {% block title %}Theo dõi trạng thái đơn — Lá Bếp{% endblock %}
 {% block content %}
 <main class="shell">
-    <div class="eyebrow">Khách hàng • UC-05 • FR-06 • NFR-08 (WebSocket ≤ 2s)</div>
+    <div class="eyebrow">Khách hàng • UC-05 • FR-06 • FR-10 • NFR-03 (WebSocket &lt; 1s) &amp; NFR-11 (Polling 5s)</div>
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 my-3">
         <div>
             <h1 class="text-3xl font-extrabold text-[#243b30] m-0">Theo dõi đơn hàng #{{ order_id | default('ORD-2026-088') }}</h1>
-            <p class="text-xs text-[#819087] mt-1">Đặt lúc 11:42 • Thanh toán: VNPay (Success) • Dự kiến giao: <b>12:05 – 12:15</b></p>
+            <p id="trackingOrderMeta" class="text-xs text-[#819087] mt-1">Cập nhật trực tiếp theo thời gian thực qua WebSocket &amp; tọa độ PostGIS</p>
         </div>
-        <span class="inline-flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#146345] px-4 py-2 rounded-full text-xs font-bold">
-            <span class="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping"></span>
-            Đang giao hàng (OUT_FOR_DELIVERY)
-        </span>
+        <div class="flex items-center gap-2 flex-wrap">
+            <span id="trackingWsBadge" class="inline-flex items-center gap-1.5 bg-white border border-[#e3e8df] text-[#243b30] px-3 py-1.5 rounded-full text-[11px] font-bold">
+                ● Kết nối Tracking
+            </span>
+            <span id="trackingStatusBadge" class="inline-flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-[#146345] px-4 py-2 rounded-full text-xs font-bold">
+                <span class="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+                Đang giao hàng (OUT_FOR_DELIVERY)
+            </span>
+        </div>
     </div>
 
     {# UC-05, FR-06: Order Lifecycle State Machine Progress #}
     <section class="rounded-2xl border border-[#e3e8df] bg-white p-6 mb-6">
         <div class="text-xs font-bold uppercase tracking-wider text-[#73907a] mb-4">Tiến trình vòng đời đơn hàng (Order Lifecycle State Machine)</div>
-        <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
-            <div class="p-3.5 rounded-xl bg-[#f0f6ec] border border-[#146345]">
-                <div class="font-bold text-[#146345]">1. Đã đặt & Thanh toán</div>
-                <div class="text-[11px] text-[#819087] mt-1">11:42 • Paid / Pending</div>
+        <div id="trackingTimeline" class="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+            <div data-step="1" class="p-3.5 rounded-xl bg-[#f0f6ec] border border-[#146345]">
+                <div class="font-bold text-[#146345]">1. Đã đặt đơn</div>
+                <div class="text-[11px] text-[#819087] mt-1">PENDING_CONFIRMATION</div>
             </div>
-            <div class="p-3.5 rounded-xl bg-[#f0f6ec] border border-[#146345]">
-                <div class="font-bold text-[#146345]">2. Quán đã xác nhận</div>
-                <div class="text-[11px] text-[#819087] mt-1">11:44 • Confirmed</div>
+            <div data-step="2" class="p-3.5 rounded-xl bg-[#f0f6ec] border border-[#146345]">
+                <div class="font-bold text-[#146345]">2. Quán đang chế biến</div>
+                <div class="text-[11px] text-[#819087] mt-1">PREPARING / READY</div>
             </div>
-            <div class="p-3.5 rounded-xl bg-[#f0f6ec] border border-[#146345]">
-                <div class="font-bold text-[#146345]">3. Đã chuẩn bị xong</div>
-                <div class="text-[11px] text-[#819087] mt-1">11:54 • ReadyForPickup</div>
+            <div data-step="3" class="p-3.5 rounded-xl bg-[#f0f6ec] border border-[#146345]">
+                <div class="font-bold text-[#146345]">3. Tài xế đã đến quán</div>
+                <div class="text-[11px] text-[#819087] mt-1">ASSIGNED / ARRIVED</div>
             </div>
-            <div class="p-3.5 rounded-xl bg-[#146345] text-white shadow-md">
+            <div data-step="4" class="p-3.5 rounded-xl bg-[#146345] text-white shadow-md">
                 <div class="font-bold">4. Tài xế đang giao</div>
-                <div class="text-[11px] text-emerald-100 mt-1">11:56 • OutForDelivery</div>
+                <div class="text-[11px] text-emerald-100 mt-1">PICKED_UP / DELIVERING</div>
             </div>
-            <div class="p-3.5 rounded-xl bg-[#f7f8f5] border border-[#e3e8df] text-[#819087]">
+            <div data-step="5" class="p-3.5 rounded-xl bg-[#f7f8f5] border border-[#e3e8df] text-[#819087]">
                 <div class="font-bold">5. Giao thành công</div>
-                <div class="text-[11px] mt-1">Dự kiến 12:08 • Delivered</div>
+                <div class="text-[11px] mt-1">COMPLETED</div>
             </div>
         </div>
     </section>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section class="lg:col-span-2 rounded-2xl border border-[#e3e8df] bg-white p-6">
-            <div class="flex items-center justify-between mb-4">
-                <h2 class="text-base font-bold text-[#243b30] m-0">Bản đồ lộ trình giao hàng trực tiếp</h2>
-                <span class="text-xs text-[#146345] font-semibold">Khoảng cách còn lại: 0.7 km (~4 phút)</span>
+        <section class="lg:col-span-2 rounded-2xl border border-[#e3e8df] bg-white p-6 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-base font-bold text-[#243b30] m-0">Bản đồ lộ trình giao hàng trực tiếp (OpenStreetMap + GPS)</h2>
+                <span id="trackingDistanceEta" class="text-xs text-[#146345] font-bold bg-[#f0f6ec] px-3 py-1 rounded-full">
+                    Khoảng cách còn lại: 0.7 km (~4 phút)
+                </span>
             </div>
-            <div class="h-64 rounded-xl bg-[#e8efdf] border border-[#c6d7b3] p-5 flex flex-col justify-between relative overflow-hidden">
-                <div class="flex justify-between items-start z-10">
-                    <div class="bg-white/95 px-3.5 py-2 rounded-xl shadow-sm text-xs border border-[#e3e8df]">
-                        <div class="font-bold text-[#146345]">🏪 Điểm lấy: Bếp Nhà (Q.1)</div>
-                        <div class="text-[11px] text-[#819087]">Đã lấy món lúc 11:56</div>
-                    </div>
-                    <div class="bg-[#143e31] text-white px-3.5 py-2 rounded-xl shadow-sm text-xs">
-                        <div class="font-bold text-[#f4c654]">🛵 Tài xế đang di chuyển</div>
-                        <div class="text-[11px] text-emerald-100">Tọa độ: 10.7582° N, 106.7012° E</div>
-                    </div>
-                </div>
-                <div class="my-auto text-center z-10">
-                    <div class="inline-block bg-white/90 px-4 py-2 rounded-full text-xs font-semibold text-[#243b30] shadow-sm">
-                        Bếp Nhà ━━━●━━━━━━► Địa chỉ của bạn (19 Nguyễn Hữu Thọ)
-                    </div>
-                </div>
-                <div class="flex justify-end z-10">
-                    <div class="bg-white/95 px-3.5 py-2 rounded-xl shadow-sm text-xs border border-[#e3e8df]">
-                        <div class="font-bold text-[#243b30]">📍 Điểm giao: Nguyễn Minh Anh</div>
-                        <div class="text-[11px] text-[#819087]">19 Nguyễn Hữu Thọ, Quận 7</div>
-                    </div>
-                </div>
+            <div id="customerTrackingMap" class="h-80 w-full rounded-xl border border-[#c6d7b3] z-0"></div>
+            <div class="flex flex-wrap items-center justify-between text-[11px] text-[#819087] pt-1">
+                <span id="trackingDriverCoords">📍 Tọa độ tài xế: 10.75820° N, 106.70120° E</span>
+                <span>🏪 Điểm lấy → 🛵 Tài xế (vệt xanh lá) → 📍 Điểm giao</span>
             </div>
         </section>
 
@@ -78,24 +67,20 @@
                 <div class="flex items-center gap-3">
                     <div class="h-12 w-12 rounded-full bg-[#146345] text-white font-bold grid place-items-center">TX</div>
                     <div class="text-xs">
-                        <div class="font-bold text-sm text-[#243b30]">Lê Hoàng Nam</div>
-                        <div class="text-[#819087]">Honda AirBlade • 59-G2 482.19 • ★ 4.9</div>
+                        <div id="trackingDriverName" class="font-bold text-sm text-[#243b30]">Lê Hoàng Nam</div>
+                        <div id="trackingDriverMeta" class="text-[#819087]">59-G2 482.19 • ★ 4.9</div>
                     </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2 mt-4">
-                    <button class="rounded-xl bg-[#f0f6ec] text-[#146345] font-semibold py-2 text-xs border border-[#146345]/20">📞 Gọi tài xế</button>
-                    <button class="rounded-xl bg-[#f7f8f5] text-[#243b30] font-semibold py-2 text-xs border border-[#e3e8df]">💬 Nhắn tin</button>
+                    <a id="trackingCallDriver" href="tel:0909998888" class="rounded-xl bg-[#f0f6ec] text-[#146345] font-semibold py-2 text-xs border border-[#146345]/20 text-center no-underline">📞 Gọi tài xế</a>
+                    <button type="button" class="rounded-xl bg-[#f7f8f5] text-[#243b30] font-semibold py-2 text-xs border border-[#e3e8df]">💬 Nhắn tin</button>
                 </div>
             </div>
 
             <div class="rounded-2xl border border-[#e3e8df] bg-white p-5 text-xs space-y-2">
-                <div class="font-bold text-sm text-[#243b30] mb-2">Tóm tắt món đã đặt</div>
-                <div class="flex justify-between"><span>2x Cơm gà nướng mật ong (Lớn)</span><b>168.000đ</b></div>
-                <div class="flex justify-between"><span>1x Trà đào cam sả (Vừa)</span><b>35.000đ</b></div>
-                <div class="border-t border-[#edf0e9] pt-2 flex justify-between font-bold text-sm">
-                    <span>Đã thanh toán (VNPay)</span>
-                    <span class="price">203.000đ</span>
-                </div>
+                <div class="font-bold text-sm text-[#243b30] mb-2">Điểm lấy &amp; Điểm giao</div>
+                <div><b class="text-[#146345]">🏪 Quán:</b> <span id="trackingPickupAddr">Bếp Nhà — 124 Nguyễn Thị Minh Khai, Q.3</span></div>
+                <div><b class="text-[#243b30]">📍 Giao:</b> <span id="trackingDropoffAddr">19 Nguyễn Hữu Thọ, Quận 7</span></div>
             </div>
         </aside>
     </div>

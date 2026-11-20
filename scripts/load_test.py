@@ -33,7 +33,7 @@ from sqlalchemy.pool import NullPool
 from app.model.customer import CartItem, Voucher  # noqa: F401
 from app.model.database import Base, SessionLocal, get_db
 from app.model.entities import Driver, FoodItem, Menu, Order, Restaurant, User, UserRole, UserStatus, Wallet, WalletOwner
-from app.model.operations import AuditLog, DriverOffer, FeeSettings, RevokedToken, UploadedFile  # noqa: F401
+from app.model.operations import AuditLog, DriverLocationLog, DriverOffer, FeeSettings, RevokedToken, SystemConfig, UploadedFile  # noqa: F401
 from app.services.auth import hash_password, issue_token
 from mainsever import app
 

@@ -1,3 +1,5 @@
+DROP TABLE IF EXISTS driver_location_logs CASCADE;
+DROP TABLE IF EXISTS system_configs CASCADE;
 DROP TABLE IF EXISTS uploaded_files CASCADE;
 DROP TABLE IF EXISTS revoked_tokens CASCADE;
 DROP TABLE IF EXISTS driver_offers CASCADE;

@@ -60,7 +60,8 @@ def run_up():
         return False
     for filename in ("001_initial_core_entities.sql", "002_seed_sample_data.sql",
                      "003_transaction_and_wallet_entities.sql", "004_customer_api.sql",
-                     "006_driver_admin_api.sql", "007_auth_and_merchant_api.sql"):
+                     "006_driver_admin_api.sql", "007_auth_and_merchant_api.sql",
+                     "009_gps_tracking_and_dispatch_config.sql"):
         if not execute_sql_file(engine, MIGRATION_DIR / filename):
             return False
     return True
@@ -74,7 +75,8 @@ def run_customer():
 def run_operations():
     """Nâng cấp API tài xế/admin/auth/merchant trên database đã có 001–004."""
     engine = get_engine()
-    for filename in ("006_driver_admin_api.sql", "007_auth_and_merchant_api.sql"):
+    for filename in ("006_driver_admin_api.sql", "007_auth_and_merchant_api.sql",
+                     "009_gps_tracking_and_dispatch_config.sql"):
         if not execute_sql_file(engine, MIGRATION_DIR / filename):
             return False
     return True
@@ -87,7 +89,8 @@ def run_seed():
     engine = get_engine()
     for filename in ("002_seed_sample_data.sql", "003_transaction_and_wallet_entities.sql",
                      "004_customer_api.sql", "006_driver_admin_api.sql",
-                     "007_auth_and_merchant_api.sql", "005_customer_demo_voucher.sql"):
+                     "007_auth_and_merchant_api.sql", "009_gps_tracking_and_dispatch_config.sql",
+                     "005_customer_demo_voucher.sql"):
         if not execute_sql_file(engine, MIGRATION_DIR / filename):
             return False
     return True
@@ -122,6 +125,10 @@ def check_status():
         inspector = inspect(engine)
         existing_tables = inspector.get_table_names()
         expected_tables = [
+            "driver_location_logs",
+            "system_configs",
+            "revoked_tokens",
+            "uploaded_files",
             "driver_offers",
             "audit_logs",
             "platform_fee_settings",
@@ -144,7 +151,7 @@ def check_status():
         for t in existing_tables:
             print(f"  - {t}")
 
-        print("\nKiểm tra toàn bộ 16 bảng thực thể lõi & giao dịch:")
+        print(f"\nKiểm tra toàn bộ {len(expected_tables)} bảng thực thể lõi & giao dịch:")
         all_present = True
         for t in expected_tables:
             present = t in existing_tables
@@ -154,7 +161,7 @@ def check_status():
                 all_present = False
 
         if all_present:
-            print("\n>> Toàn bộ 16 bảng thực thể lõi & giao dịch vận hành đã sẵn sàng!")
+            print(f"\n>> Toàn bộ {len(expected_tables)} bảng thực thể lõi & giao dịch vận hành đã sẵn sàng!")
         else:
             print("\n>> Cần chạy --up cho DB mới --customer cho DB đã có 001–003, rồi --operations.")
         return all_present

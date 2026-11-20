@@ -1,7 +1,7 @@
 """Package app.model: Cung cấp kết nối CSDL và toàn bộ 11 ORM Entities lõi & giao dịch."""
 from app.model.database import Base, SessionLocal, engine, get_db, get_engine
 from app.model.customer import CartItem, Voucher
-from app.model.operations import AuditLog, DriverOffer, FeeSettings
+from app.model.operations import AuditLog, DriverLocationLog, DriverOffer, FeeSettings, SystemConfig
 from app.model.entities import (
     Delivery,
     DeliveryStatus,

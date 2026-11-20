@@ -29,11 +29,11 @@ from app.model.entities import (
     utcnow,
 )
 from app.model.operations import DriverOffer
-from app.services import audit
+from app.services import audit, gps_hub
 from app.services.admin import ZONE
 from app.services.customer import TERMINAL, number
 from app.services.fees import get_fees, money
-from app.services.finance import post, release_reserve, wallets_for
+from app.services.finance import has_unreleased_reserve, post, release_reserve, wallets_for
 
 ZERO = Decimal("0.00")
 
@@ -293,7 +293,7 @@ def transition_order(
         owners = {}
         if refund_amount > ZERO:
             owners[order.customer_id] = WalletOwner.CUSTOMER
-        if driver and delivery and delivery.cod_reserved_amount > ZERO:
+        if driver and has_unreleased_reserve(delivery):
             owners[driver.user_id] = WalletOwner.DRIVER
         wallets = wallets_for(db, owners) if owners else {}
 
@@ -316,7 +316,7 @@ def transition_order(
             if order.payment_status == PaymentStatus.UNPAID:
                 order.payment_status = PaymentStatus.FAILED
 
-        if driver and delivery and delivery.cod_reserved_amount > ZERO:
+        if driver and has_unreleased_reserve(delivery):
             release_reserve(wallets[driver.user_id], delivery)
         if delivery:
             delivery.status = DeliveryStatus.FAILED
@@ -348,6 +348,7 @@ def transition_order(
         )
 
     db.commit()
+    gps_hub.notify_order(order.id)
     return {
         "ok": True,
         "idempotent": False,

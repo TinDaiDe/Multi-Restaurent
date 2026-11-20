@@ -34,7 +34,7 @@ def engine():
             for name in ("001_initial_core_entities.sql", "002_seed_sample_data.sql",
                          "003_transaction_and_wallet_entities.sql", "004_customer_api.sql",
                          "005_customer_demo_voucher.sql", "006_driver_admin_api.sql",
-                         "007_auth_and_merchant_api.sql"):
+                         "007_auth_and_merchant_api.sql", "009_gps_tracking_and_dispatch_config.sql"):
                 conn.execute(text((ROOT / "migrations" / name).read_text()))
         yield engine
     finally:

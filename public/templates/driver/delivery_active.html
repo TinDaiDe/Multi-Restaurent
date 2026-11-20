@@ -1,65 +1,93 @@
 {% extends "layouts/driver_layout.html" %}
 {% block title %}Điều hướng & Cập nhật giao hàng — Driver App{% endblock %}
 {% block content %}
-{# UC-13, UC-15, FR-16, FR-17: Điều hướng lộ trình lấy/giao & Cập nhật trạng thái giao hàng #}
-<div class="rounded-2xl bg-white border border-[#e3e8df] p-4 mb-4">
-    <div class="flex items-center justify-between mb-3">
+{# UC-13, UC-15, FR-16, FR-17: Bản đồ GPS lộ trình thực, mô phỏng di chuyển & Cập nhật trạng thái chuyến #}
+<div class="rounded-2xl bg-white border border-[#e3e8df] p-4 mb-4 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
             <div class="eyebrow">Tài xế • UC-13 & UC-15 • FR-16 & FR-17</div>
-            <h1 class="text-lg font-extrabold text-[#243b30] m-0">Đang thực hiện đơn #ORD-2026-088</h1>
+            <h1 id="driverTripTitle" class="text-lg font-extrabold text-[#243b30] m-0">Đang thực hiện đơn #ORD-2026-088</h1>
         </div>
-        <span class="bg-emerald-50 text-[#146345] border border-emerald-200 font-bold text-xs px-3 py-1 rounded-full">
-            ĐANG GIAO (OUT_FOR_DELIVERY)
-        </span>
+        <div class="flex items-center gap-2">
+            <span id="driverTripWsBadge" class="bg-emerald-50 text-[#146345] border border-emerald-200 font-bold text-[11px] px-2.5 py-1 rounded-full">
+                ● GPS LIVE
+            </span>
+            <span id="driverTripStatusBadge" class="bg-[#143e31] text-[#f4c654] font-bold text-xs px-3 py-1 rounded-full">
+                ĐANG THỰC HIỆN
+            </span>
+        </div>
     </div>
 
-    <!-- Bản đồ điều hướng (FR-17) -->
-    <div class="h-48 rounded-xl bg-[#e8efdf] border border-[#c6d7b3] p-4 flex flex-col justify-between text-xs mb-4">
-        <div class="flex justify-between">
-            <span class="bg-white px-3 py-1.5 rounded-lg font-bold text-[#146345] shadow-sm">✓ Đã lấy hàng: Bếp Nhà (11:56)</span>
-            <span class="bg-[#143e31] text-[#f4c654] px-3 py-1.5 rounded-lg font-bold">Còn 0.7 km (~4 phút)</span>
+    <!-- Thanh thông số GPS trực tiếp -->
+    <div class="grid grid-cols-3 gap-2 bg-[#f7f8f5] border border-[#e3e8df] rounded-xl p-2.5 text-center text-xs">
+        <div>
+            <span class="text-[10px] text-[#819087] uppercase block">Khoảng cách tới điểm tiếp theo</span>
+            <b id="driverTripRemaining" class="text-sm text-[#146345]">0.70 km</b>
         </div>
-        <div class="text-center font-bold text-[#243b30] bg-white/85 py-2 rounded-lg">
-            🧭 Rẽ phải vào Nguyễn Hữu Thọ • Đi thẳng 500m tới điểm giao
+        <div class="border-x border-[#e3e8df]">
+            <span class="text-[10px] text-[#819087] uppercase block">Thời gian dự kiến (ETA)</span>
+            <b id="driverTripEta" class="text-sm text-[#243b30]">~3 phút</b>
         </div>
-        <div class="flex justify-between items-center">
-            <span class="text-[#243b30] font-semibold">📍 Giao đến: 19 Nguyễn Hữu Thọ, P. Tân Phong, Q.7</span>
-            <span class="text-[#146345] font-bold">OpenStreetMap / Mapbox</span>
+        <div>
+            <span class="text-[10px] text-[#819087] uppercase block">Geofence (≤ 250m)</span>
+            <b id="driverTripGeofence" class="text-sm text-amber-700">Đang di chuyển</b>
+        </div>
+    </div>
+
+    <!-- Bản đồ Leaflet thật (OpenStreetMap + OSRM Route) -->
+    <div id="driverTripMap" class="h-72 w-full rounded-xl border border-[#c6d7b3] z-0"></div>
+
+    <!-- Bộ điều khiển mô phỏng xe chạy GPS để Demo trực tiếp -->
+    <div class="rounded-xl bg-[#f0f6ec] border border-[#c6d7b3] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div>
+            <div class="font-bold text-[#146345]">🛵 Bộ mô phỏng di chuyển GPS (Demo Lộ trình OSRM)</div>
+            <div id="driverSimStatus" class="text-[11px] text-[#243b30]">Tự động chạy theo đường phố thật từ Vị trí xe → Quán → Khách hàng.</div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <select id="simSpeedSelect" class="rounded-lg border border-[#c6d7b3] bg-white px-2 py-1 text-xs font-semibold text-[#243b30]">
+                <option value="1500">1x (1.5s/điểm)</option>
+                <option value="700">2x (Nhanh)</option>
+            </select>
+            <button type="button" id="btnSimStart" class="rounded-lg bg-[#146345] text-white font-bold px-3 py-1.5 border-0 cursor-pointer">
+                ▶ Chạy mô phỏng
+            </button>
+            <button type="button" id="btnSimPause" class="rounded-lg bg-white text-[#243b30] font-semibold px-3 py-1.5 border border-[#c6d7b3] cursor-pointer">
+                ⏸ Dừng
+            </button>
         </div>
     </div>
 
     <!-- Thông tin điểm lấy & điểm giao -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs mb-4">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div class="p-3.5 rounded-xl bg-[#f7f8f5] border border-[#e3e8df]">
             <div class="font-bold text-[#73907a] uppercase text-[10px]">1. Điểm lấy hàng (Pickup)</div>
-            <div class="font-bold text-sm text-[#243b30] mt-1">Bếp Nhà — Cơm Ngon Mỗi Ngày</div>
-            <div class="text-[#819087]">124 Nguyễn Thị Minh Khai, Quận 3</div>
-            <div class="text-[#146345] font-semibold mt-1">✓ Đã lấy 2x Cơm gà nướng, 1x Trà đào</div>
+            <div id="driverPickupName" class="font-bold text-sm text-[#243b30] mt-1">Bếp Nhà — Cơm Ngon Mỗi Ngày</div>
+            <div id="driverPickupAddress" class="text-[#819087]">124 Nguyễn Thị Minh Khai, Quận 3</div>
+            <div id="driverPickupItems" class="text-[#146345] font-semibold mt-1">2x Cơm gà nướng, 1x Trà đào</div>
         </div>
         <div class="p-3.5 rounded-xl bg-[#f0f6ec] border border-[#146345]">
             <div class="font-bold text-[#146345] uppercase text-[10px]">2. Điểm giao hàng (Drop-off)</div>
-            <div class="font-bold text-sm text-[#243b30] mt-1">Khách: Nguyễn Minh Anh</div>
-            <div class="text-[#243b30]">19 Nguyễn Hữu Thọ, Quận 7 (Giao tại sảnh chính)</div>
-            <div class="text-[#b48a28] font-bold mt-1">Thu tiền mặt: 0đ (Đã thanh toán VNPay)</div>
+            <div id="driverDropoffCustomer" class="font-bold text-sm text-[#243b30] mt-1">Khách: Nguyễn Minh Anh</div>
+            <div id="driverDropoffAddress" class="text-[#243b30]">19 Nguyễn Hữu Thọ, Quận 7</div>
+            <div id="driverDropoffCod" class="text-[#b48a28] font-bold mt-1">Thu tiền mặt COD: 0đ</div>
         </div>
     </div>
 
-    <!-- Các bước cập nhật trạng thái tuần tự (FR-16) -->
+    <!-- Các bước cập nhật trạng thái tuần tự khớp API (ARRIVED_AT_STORE -> PICKED_UP -> DELIVERED) -->
     <div class="space-y-2">
         <div class="text-xs font-bold text-[#243b30]">Cập nhật trạng thái chuyến giao hàng (State Machine):</div>
-        <div class="grid grid-cols-3 gap-2 text-xs">
-            <button type="button" disabled class="rounded-xl bg-gray-100 text-gray-500 font-semibold py-2.5 border border-gray-200">
-                1. Đã lấy hàng ✓
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <button type="button" id="btnStepArrived" class="rounded-xl bg-[#f0f6ec] text-[#146345] font-bold py-2.5 border border-[#146345] cursor-pointer">
+                1. Đã đến quán (ARRIVED_AT_STORE)
             </button>
-            <button type="button" class="rounded-xl bg-[#f0f6ec] text-[#146345] font-bold py-2.5 border border-[#146345]">
-                2. Đang giao hàng ●
+            <button type="button" id="btnStepPickedUp" class="rounded-xl bg-[#f0f6ec] text-[#146345] font-bold py-2.5 border border-[#146345] cursor-pointer">
+                2. Đã lấy hàng &amp; Giao (PICKED_UP)
             </button>
-            <button type="button" onclick="document.getElementById('modal_complete_delivery')?.showModal()" class="rounded-xl bg-[#146345] text-white font-bold py-2.5 border-0 shadow">
-                3. Xác nhận Đã giao (UC-15)
+            <button type="button" id="btnStepComplete" onclick="document.getElementById('modal_complete_delivery')?.showModal()" class="rounded-xl bg-[#146345] text-white font-bold py-2.5 border-0 shadow cursor-pointer">
+                3. Xác nhận Đã giao (DELIVERED)
             </button>
         </div>
     </div>
 </div>
 {% endblock %}
 {% block modals %}{% include "modals/driver/modal_complete_delivery.html" %}{% endblock %}
-

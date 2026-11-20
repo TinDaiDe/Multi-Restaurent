@@ -9,12 +9,12 @@ from sqlalchemy import and_, case, exists, func, or_, select, update
 from app.model.entities import (Delivery, DeliveryStatus, Driver, Order, OrderStatus, Payment, PaymentStatus,
                                 Restaurant, User, UserRole, UserStatus, WalletOwner, WalletTxType, utcnow)
 from app.model.operations import AuditLog, DriverOffer
-from app.services import audit
+from app.services import audit, gps_hub
 from app.services.auth import require_role
 from app.services.customer import TERMINAL, customer_status, number
 from app.services.driver import locked_delivery, locked_order
 from app.services.fees import fees_data, get_fees, money
-from app.services.finance import post, release_reserve, wallets_for
+from app.services.finance import has_unreleased_reserve, post, release_reserve, wallets_for
 
 ZONE = ZoneInfo("Asia/Ho_Chi_Minh")
 ZERO = Decimal("0.00")
@@ -88,7 +88,7 @@ def cancel_order(db, actor, order_id, reason):
     owners = {}
     if amount > ZERO:
         owners[order.customer_id] = WalletOwner.CUSTOMER
-    if driver and delivery and delivery.cod_reserved_amount > ZERO:
+    if driver and has_unreleased_reserve(delivery):
         owners[driver.user_id] = WalletOwner.DRIVER
     wallets = wallets_for(db, owners)
     if amount > ZERO:
@@ -104,7 +104,7 @@ def cancel_order(db, actor, order_id, reason):
                 payment.status = PaymentStatus.FAILED
         if order.payment_status == PaymentStatus.UNPAID:
             order.payment_status = PaymentStatus.FAILED
-    if driver and delivery and delivery.cod_reserved_amount > ZERO:
+    if driver and has_unreleased_reserve(delivery):
         release_reserve(wallets[driver.user_id], delivery)
     previous = order.status.value
     order.status, order.cancelled_at, order.reject_or_cancel_reason = OrderStatus.CANCELLED, utcnow(), reason
@@ -117,6 +117,8 @@ def cancel_order(db, actor, order_id, reason):
     audit.record(db, actor.id, "ADMIN_ORDER_CANCELLED", "order", order.id, before={"status": previous},
                  after={"status": order.status.value, "refund_amount": number(amount), "refund_destination": "CUSTOMER_WALLET" if amount else None}, reason=reason)
     db.commit()
+    gps_hub.notify_order(order.id)
+    gps_hub.broadcast_admin_sync({"event": "ADMIN_ORDER_CANCELLED", "order_id": order.id, "order_code": order.order_code})
     return {"order_id": order.id, "status": "CANCELLED", "payment_status": order.payment_status.value,
             "refund_amount": number(amount), "refund_destination": "CUSTOMER_WALLET" if amount else None, "idempotent": False}
 

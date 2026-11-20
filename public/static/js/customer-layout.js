@@ -322,7 +322,7 @@
     }
 
     // =========================================================================
-    // LIVE ORDER TRACKING + WEBSOCKET (STT 30)
+    // LIVE ORDER TRACKING + LEAFLET MAP + RESILIENT WEBSOCKET (STT 30)
     // =========================================================================
     function initTrackingPage() {
         const match = window.location.pathname.match(/^\/tracking\/([^/]+)$/);
@@ -330,46 +330,200 @@
 
         const orderId = match[1];
         const token = getToken();
-        if (!token || !/^\d+$/.test(orderId)) return;
+        const gps = window.LaBepGPS;
+        const map = gps ? gps.createMap("customerTrackingMap", 10.7582, 106.696, 13) : null;
 
-        function updateTrackingUI(data) {
-            const statusBadge = document.querySelector("span.rounded-full.bg-emerald-50");
-            if (statusBadge && data.internal_status) {
-                statusBadge.innerHTML = `<span class="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping"></span> ${data.status} (${data.internal_status})`;
+        let pickupMarker = null;
+        let dropoffMarker = null;
+        let driverMarker = null;
+        let trailPolyline = null;
+        let routePolyline = null;
+        let lastDriverLatLng = null;
+
+        function setWsBadge(state) {
+            const badge = document.getElementById("trackingWsBadge");
+            if (!badge) return;
+            if (state === "LIVE") {
+                badge.className = "inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-[#146345] px-3 py-1.5 rounded-full text-[11px] font-bold";
+                badge.textContent = "● WebSocket Live (<1s)";
+            } else if (state === "POLLING") {
+                badge.className = "inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-800 px-3 py-1.5 rounded-full text-[11px] font-bold";
+                badge.textContent = "↻ Fallback Polling 5s";
+            } else {
+                badge.className = "inline-flex items-center gap-1.5 bg-gray-100 border border-gray-200 text-gray-600 px-3 py-1.5 rounded-full text-[11px] font-bold";
+                badge.textContent = "○ Preview Mode";
             }
-            if (data.driver && data.driver.latitude != null && data.driver.longitude != null) {
-                const driverBox = document.querySelector(".bg-\\[\\#143e31\\] .text-emerald-100");
-                if (driverBox) {
-                    driverBox.textContent = `Tọa độ: ${Number(data.driver.latitude).toFixed(4)}° N, ${Number(
-                        data.driver.longitude
-                    ).toFixed(4)}° E`;
+        }
+
+        function updateTimelineSteps(data) {
+            const internal = data.internal_status || "";
+            const step = data.step || "";
+            let activeIdx = 1;
+            if (internal === "COMPLETED") activeIdx = 5;
+            else if (internal === "DELIVERING" || step === "PICKED_UP") activeIdx = 4;
+            else if (data.driver) activeIdx = 3;
+            else if (["CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "WAITING_FOR_DRIVER"].includes(internal)) activeIdx = 2;
+
+            document.querySelectorAll("#trackingTimeline [data-step]").forEach((card) => {
+                const idx = Number(card.getAttribute("data-step"));
+                if (idx < activeIdx) {
+                    card.className = "p-3.5 rounded-xl bg-[#f0f6ec] border border-[#146345] text-[#146345]";
+                } else if (idx === activeIdx) {
+                    card.className = "p-3.5 rounded-xl bg-[#146345] text-white shadow-md";
+                } else {
+                    card.className = "p-3.5 rounded-xl bg-[#f7f8f5] border border-[#e3e8df] text-[#819087]";
+                }
+            });
+        }
+
+        async function renderMapFromSnapshot(data) {
+            if (!map || typeof window.L === "undefined") return;
+            const pickup = data.pickup;
+            const dropoff = data.dropoff;
+            const driver = data.driver;
+
+            if (pickup && pickup.latitude != null && pickup.longitude != null) {
+                if (!pickupMarker) {
+                    pickupMarker = window.L.marker([pickup.latitude, pickup.longitude], { icon: gps.makeIcon("restaurant") })
+                        .addTo(map)
+                        .bindPopup(`<b>🏪 ${pickup.name}</b><br/>${pickup.address}`);
+                } else {
+                    pickupMarker.setLatLng([pickup.latitude, pickup.longitude]);
+                }
+            }
+            if (dropoff && dropoff.latitude != null && dropoff.longitude != null) {
+                if (!dropoffMarker) {
+                    dropoffMarker = window.L.marker([dropoff.latitude, dropoff.longitude], { icon: gps.makeIcon("customer") })
+                        .addTo(map)
+                        .bindPopup(`<b>📍 Điểm giao:</b><br/>${dropoff.address}`);
+                } else {
+                    dropoffMarker.setLatLng([dropoff.latitude, dropoff.longitude]);
+                }
+            }
+
+            if (driver && driver.latitude != null && driver.longitude != null) {
+                let heading = 0;
+                if (lastDriverLatLng && gps) {
+                    heading = gps.bearingDeg(lastDriverLatLng[0], lastDriverLatLng[1], driver.latitude, driver.longitude);
+                }
+                lastDriverLatLng = [driver.latitude, driver.longitude];
+                if (!driverMarker) {
+                    driverMarker = window.L.marker([driver.latitude, driver.longitude], {
+                        icon: gps.makeIcon("driver", heading),
+                    })
+                        .addTo(map)
+                        .bindPopup(`<b>🛵 ${driver.name}</b><br/>${driver.license_plate || ""}`);
+                } else {
+                    driverMarker.setLatLng([driver.latitude, driver.longitude]);
+                    driverMarker.setIcon(gps.makeIcon("driver", heading));
+                }
+            }
+
+            if (Array.isArray(data.breadcrumbs) && data.breadcrumbs.length > 0) {
+                const pts = data.breadcrumbs.map((p) => [p.latitude, p.longitude]);
+                if (!trailPolyline) {
+                    trailPolyline = window.L.polyline(pts, { color: "#146345", weight: 4 }).addTo(map);
+                } else {
+                    trailPolyline.setLatLngs(pts);
+                }
+            }
+
+            if (pickup && dropoff && pickup.latitude != null && dropoff.latitude != null && !routePolyline && gps) {
+                const fromLat = driver && driver.latitude != null ? driver.latitude : pickup.latitude;
+                const fromLng = driver && driver.longitude != null ? driver.longitude : pickup.longitude;
+                const routePts = await gps.fetchStreetRoute(fromLat, fromLng, dropoff.latitude, dropoff.longitude);
+                routePolyline = window.L.polyline(routePts, {
+                    color: "#2563eb",
+                    weight: 3.5,
+                    dashArray: "8 6",
+                    opacity: 0.7,
+                }).addTo(map);
+                const boundsGroup = window.L.featureGroup(
+                    [pickupMarker, dropoffMarker, driverMarker].filter(Boolean)
+                );
+                if (boundsGroup.getLayers().length > 0) {
+                    map.fitBounds(boundsGroup.getBounds().pad(0.25));
                 }
             }
         }
 
-        fetch(`/api/v1/customer/orders/${orderId}/tracking`, {
-            headers: { Authorization: `Bearer ${token}` },
-        })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((data) => {
-                if (data) updateTrackingUI(data);
-            })
-            .catch(() => {});
-
-        try {
-            const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-            const ws = new WebSocket(`${proto}//${window.location.host}/ws/orders/${orderId}/tracking`);
-            ws.addEventListener("open", () => {
-                ws.send(JSON.stringify({ token }));
-            });
-            ws.addEventListener("message", (evt) => {
-                const payload = JSON.parse(evt.data || "{}");
-                if (payload.event === "TRACKING_UPDATED") {
-                    updateTrackingUI(payload);
+        function updateTrackingUI(data) {
+            const statusBadge = document.getElementById("trackingStatusBadge");
+            if (statusBadge && data.internal_status) {
+                statusBadge.innerHTML = `<span class="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping"></span> ${data.status} (${data.internal_status})`;
+            }
+            const distEta = document.getElementById("trackingDistanceEta");
+            if (distEta) {
+                if (data.is_terminal) {
+                    distEta.textContent = data.internal_status === "COMPLETED" ? "✓ Đã giao thành công" : `Đơn ${data.internal_status}`;
+                } else if (data.remaining_distance_km != null) {
+                    distEta.textContent = `Còn lại: ${data.remaining_distance_km} km (~${data.eta_minutes || 1} phút)`;
                 }
+            }
+            const coordsEl = document.getElementById("trackingDriverCoords");
+            if (coordsEl) {
+                if (data.driver && data.driver.latitude != null && data.driver.longitude != null) {
+                    coordsEl.textContent = `📍 Tọa độ tài xế: ${Number(data.driver.latitude).toFixed(5)}° N, ${Number(data.driver.longitude).toFixed(5)}° E`;
+                } else if (data.is_terminal) {
+                    coordsEl.textContent = "🔒 Đã ẩn tọa độ GPS trực tiếp sau khi đơn kết thúc (Geospatial Privacy)";
+                }
+            }
+            if (data.driver) {
+                const nameEl = document.getElementById("trackingDriverName");
+                const metaEl = document.getElementById("trackingDriverMeta");
+                const callEl = document.getElementById("trackingCallDriver");
+                if (nameEl) nameEl.textContent = data.driver.name || "Tài xế đối tác";
+                if (metaEl) metaEl.textContent = `${data.driver.license_plate || "Xe máy"} • ★ ${data.driver.rating_avg || "4.9"}`;
+                if (callEl && data.driver.phone) callEl.href = `tel:${data.driver.phone}`;
+            }
+            if (data.pickup) {
+                const pEl = document.getElementById("trackingPickupAddr");
+                if (pEl) pEl.textContent = `${data.pickup.name} — ${data.pickup.address}`;
+            }
+            if (data.dropoff) {
+                const dEl = document.getElementById("trackingDropoffAddr");
+                if (dEl) dEl.textContent = data.dropoff.address;
+            }
+            updateTimelineSteps(data);
+            renderMapFromSnapshot(data);
+        }
+
+        if (!token || !/^\d+$/.test(orderId)) {
+            setWsBadge("DEMO");
+            renderMapFromSnapshot({
+                pickup: { name: "Bếp Nhà", address: "124 Nguyễn Thị Minh Khai, Q.3", latitude: 10.778921, longitude: 106.691405 },
+                dropoff: { address: "19 Nguyễn Hữu Thọ, Quận 7", latitude: 10.7326, longitude: 106.6998 },
+                driver: { name: "Lê Hoàng Nam", license_plate: "59-G2 482.19", latitude: 10.7582, longitude: 106.6972 },
+                breadcrumbs: [[10.778921, 106.691405], [10.768, 106.695], [10.7582, 106.6972]].map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
             });
-        } catch {
-            // ignore WebSocket fallback
+            return;
+        }
+
+        function pollTracking() {
+            fetch(`/api/v1/customer/orders/${orderId}/tracking`, {
+                headers: { Authorization: `Bearer ${token}` },
+            })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((data) => {
+                    if (data) updateTrackingUI(data);
+                })
+                .catch(() => {});
+        }
+
+        pollTracking();
+        if (gps) {
+            gps.createResilientSocket({
+                wsPath: `/ws/orders/${orderId}/tracking`,
+                token,
+                pollFn: pollTracking,
+                pollIntervalMs: 5000,
+                onStatusChange: setWsBadge,
+                onMessage: (payload) => {
+                    if (payload.event === "TRACKING_UPDATED") {
+                        updateTrackingUI(payload);
+                    }
+                },
+            });
         }
     }
 

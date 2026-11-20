@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 from app.model.customer import CartItem, Voucher  # noqa: F401
 from app.model.database import Base, get_db
 from app.model.entities import Driver, FoodItem, Order, OrderStatus, Restaurant, User, UserRole
-from app.model.operations import AuditLog, DriverOffer, FeeSettings, RevokedToken, UploadedFile  # noqa: F401
+from app.model.operations import AuditLog, DriverLocationLog, DriverOffer, FeeSettings, RevokedToken, SystemConfig, UploadedFile  # noqa: F401
 from mainsever import app
 from scripts.load_test import run_load_benchmark
 from scripts.seed_full_data import seed_full_database

@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.model.entities import Wallet, WalletOwner, WalletTransaction, WalletTxType
+from app.model.entities import Wallet, WalletOwner, WalletTransaction, WalletTxType, utcnow
 from app.services.fees import money
 
 ZERO = Decimal("0.00")
@@ -45,8 +45,22 @@ def cod_reserve(order, net_earning):
     return ZERO
 
 
+def has_unreleased_reserve(delivery):
+    """True when a COD reserve is held and has not yet been released (preserving R_saved)."""
+    return bool(
+        delivery
+        and delivery.cod_reserved_amount
+        and delivery.cod_reserved_amount > ZERO
+        and delivery.cod_reserve_released_at is None
+    )
+
+
 def release_reserve(wallet, delivery):
+    if not has_unreleased_reserve(delivery):
+        return ZERO
     if delivery.cod_reserved_amount > wallet.locked_balance:
         raise HTTPException(409, "Tiền giữ chỗ COD không khớp số dư khóa của ví.")
-    wallet.locked_balance -= delivery.cod_reserved_amount
-    delivery.cod_reserved_amount = ZERO
+    released = delivery.cod_reserved_amount
+    wallet.locked_balance -= released
+    delivery.cod_reserve_released_at = utcnow()
+    return released

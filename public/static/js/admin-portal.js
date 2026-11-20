@@ -161,10 +161,165 @@
         });
     }
 
+    function initDispatchMonitorPage() {
+        if (window.location.pathname !== "/admin/dispatch-monitor") return;
+
+        const gps = window.LaBepGPS;
+        const map = gps ? gps.createMap("adminDispatchMap", 10.776, 106.695, 13) : null;
+        let driverLayers = {};
+        let hotspotLayers = [];
+
+        function setWsBadge(state) {
+            const el = document.getElementById("adminMapWsBadge");
+            if (!el) return;
+            if (state === "LIVE") {
+                el.className = "text-xs bg-emerald-50 text-[#146345] border border-emerald-200 px-3 py-1.5 rounded-full font-bold";
+                el.textContent = "● WS Dispatch Live";
+            } else if (state === "POLLING") {
+                el.className = "text-xs bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-full font-bold";
+                el.textContent = "↻ Fallback Polling 5s";
+            } else {
+                el.className = "text-xs bg-gray-100 text-gray-600 border border-gray-200 px-3 py-1.5 rounded-full font-bold";
+                el.textContent = "○ Preview Mode";
+            }
+        }
+
+        function renderMapSnapshot(snapshot) {
+            if (!snapshot) return;
+            const drivers = snapshot.drivers || [];
+            const hotspots = snapshot.hotspots || [];
+            const idleCount = drivers.filter((d) => !d.is_busy && d.gps_is_fresh).length;
+            const countEl = document.getElementById("adminIdleOnlineCount");
+            if (countEl) countEl.textContent = `${idleCount} / ${snapshot.total_drivers ?? drivers.length}`;
+
+            if (snapshot.dispatch_config) {
+                const cfg = snapshot.dispatch_config;
+                const setTxt = (id, v) => {
+                    const e = document.getElementById(id);
+                    if (e && v != null) e.textContent = v;
+                };
+                setTxt("cfgPrimaryRadius", `${cfg.max_dispatch_radius_km} km`);
+                setTxt("cfgFallbackRadius", `${cfg.fallback_dispatch_radius_km} km`);
+                setTxt("cfgTimeoutSec", `${cfg.driver_offer_timeout_sec} giây`);
+                setTxt("cfgMaxRetry", `${cfg.max_dispatch_retry_count} lần`);
+                setTxt("cfgGpsInterval", `${cfg.driver_gps_interval_sec} giây`);
+            }
+
+            if (Array.isArray(snapshot.recent_offers)) {
+                const tbody = document.getElementById("adminDispatchTableBody");
+                if (tbody) {
+                    tbody.innerHTML = snapshot.recent_offers.length
+                        ? snapshot.recent_offers
+                              .map((o) => {
+                                  const cls =
+                                      o.status === "ACCEPTED"
+                                          ? "bg-emerald-50 text-[#146345]"
+                                          : o.status === "OFFERED"
+                                          ? "bg-amber-100 text-amber-900"
+                                          : "bg-red-50 text-red-700";
+                                  return `
+                                    <tr>
+                                        <td class="p-3.5 font-bold">#OFF-${o.offer_id}</td>
+                                        <td class="p-3.5 font-bold">#${o.order_code}</td>
+                                        <td class="p-3.5">${o.driver_name || `Driver #${o.driver_id}`}</td>
+                                        <td class="p-3.5">${o.distance_km != null ? o.distance_km + " km" : "—"}</td>
+                                        <td class="p-3.5"><span class="${cls} font-bold px-2 py-0.5 rounded">${o.status}</span></td>
+                                    </tr>`;
+                              })
+                              .join("")
+                        : '<tr><td colspan="5" class="p-4 text-center text-[#819087]">Chưa có lời mời điều phối nào.</td></tr>';
+                }
+            }
+
+            if (!map || typeof window.L === "undefined") return;
+
+            Object.values(driverLayers).forEach((m) => m.remove());
+            driverLayers = {};
+            drivers.forEach((d) => {
+                if (d.latitude == null || d.longitude == null) return;
+                const kind = !d.gps_is_fresh ? "driver-stale" : d.is_busy ? "driver-busy" : "driver";
+                const marker = window.L.marker([d.latitude, d.longitude], { icon: gps.makeIcon(kind) })
+                    .addTo(map)
+                    .bindPopup(
+                        `<b>🛵 ${d.name}</b> (${d.license_plate || "Xe máy"})<br/>` +
+                            `${d.is_busy ? `Đang giao #${d.active_order_code || ""}` : "Sẵn sàng nhận đơn"}`
+                    );
+                driverLayers[d.id] = marker;
+            });
+
+            hotspotLayers.forEach((l) => l.remove());
+            hotspotLayers = [];
+            hotspots.forEach((h) => {
+                if (h.latitude == null || h.longitude == null) return;
+                const marker = window.L.marker([h.latitude, h.longitude], { icon: gps.makeIcon("hotspot") })
+                    .addTo(map)
+                    .bindPopup(`<b>🏪 ${h.name}</b><br/>Đơn đang xử lý: ${h.active_orders} (Chưa có tài xế: ${h.unassigned_orders})`);
+                const ring = window.L.circle([h.latitude, h.longitude], {
+                    radius: 3000,
+                    color: "#dc2626",
+                    weight: 1,
+                    dashArray: "4 4",
+                    fillOpacity: 0.04,
+                }).addTo(map);
+                hotspotLayers.push(marker, ring);
+            });
+        }
+
+        function upsertSingleDriver(driver) {
+            if (!map || !driver || driver.latitude == null || driver.longitude == null || typeof window.L === "undefined") return;
+            const kind = !driver.gps_is_fresh ? "driver-stale" : driver.is_busy ? "driver-busy" : "driver";
+            if (driverLayers[driver.id]) {
+                driverLayers[driver.id].setLatLng([driver.latitude, driver.longitude]);
+                driverLayers[driver.id].setIcon(gps.makeIcon(kind));
+            } else {
+                driverLayers[driver.id] = window.L.marker([driver.latitude, driver.longitude], {
+                    icon: gps.makeIcon(kind),
+                }).addTo(map);
+            }
+        }
+
+        const token = getToken();
+        if (!token) {
+            setWsBadge("DEMO");
+            renderMapSnapshot({
+                total_drivers: 2,
+                drivers: [
+                    { id: 1, name: "Trần Văn Bình", license_plate: "59F1-987.65", is_busy: false, gps_is_fresh: true, latitude: 10.7791, longitude: 106.692 },
+                    { id: 2, name: "Lê Hoàng Nam", license_plate: "59G2-482.19", is_busy: true, active_order_code: "ORD-2026-088", gps_is_fresh: true, latitude: 10.7582, longitude: 106.6972 },
+                ],
+                hotspots: [{ restaurant_id: 1, name: "Bếp Nhà — Quận 3", latitude: 10.778921, longitude: 106.691405, active_orders: 3, unassigned_orders: 1 }],
+            });
+            return;
+        }
+
+        function pollMap() {
+            apiFetch("/api/v1/admin/dispatch/map")
+                .then((snap) => renderMapSnapshot(snap))
+                .catch(() => {});
+        }
+
+        pollMap();
+        if (gps) {
+            gps.createResilientSocket({
+                wsPath: "/ws/admin/dispatch-map",
+                token,
+                pollFn: pollMap,
+                pollIntervalMs: 5000,
+                onStatusChange: setWsBadge,
+                onMessage: (msg) => {
+                    if (msg.event === "MAP_SNAPSHOT") renderMapSnapshot(msg);
+                    else if (msg.event === "DRIVER_LOCATION_UPDATED" && msg.driver) upsertSingleDriver(msg.driver);
+                    else pollMap();
+                },
+            });
+        }
+    }
+
     document.addEventListener("DOMContentLoaded", function () {
         initDashboardOverview();
         initUserApprovalModal();
         initOrderInterveneModal();
         initBillingConfigPage();
+        initDispatchMonitorPage();
     });
 })();

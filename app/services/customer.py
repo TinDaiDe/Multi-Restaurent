@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.model.customer import CartItem, Voucher
 from app.model.entities import (Delivery, DeliveryStatus, FoodItem, Menu, Order, OrderItem,
                                 OrderStatus, Payment, PaymentMethod, PaymentStatus, Restaurant)
+from app.model.operations import DriverLocationLog
 from app.schemas.customer import DeliveryAddress
 from app.services.fees import get_fees, shipping_fee
 
@@ -317,18 +318,102 @@ def order_data(order, *, detail=False):
     return result
 
 
-def tracking_data(order):
+def tracking_data(order, db=None):
     driver = order.driver
+    delivery = order.delivery
     # Do not expose a driver's subsequent location after this order has ended.
     live = driver is not None and order.status not in TERMINAL
-    return {"order_id": order.id, "order_code": order.order_code, "status": customer_status(order.status),
-            "internal_status": order.status.value, "updated_at": order.updated_at.isoformat(),
-            "driver": {"id": driver.id, "name": driver.user.full_name,
-                       "latitude": number(driver.current_latitude) if live else None,
-                       "longitude": number(driver.current_longitude) if live else None,
-                       "location_updated_at": driver.last_active_at.isoformat() if live and driver.last_active_at else None} if driver else None,
-            "location_available": bool(live and driver.current_latitude is not None and driver.current_longitude is not None),
-            "is_terminal": order.status in TERMINAL}
+    if order.status == OrderStatus.COMPLETED:
+        step = "DELIVERED"
+    elif delivery and delivery.picked_up_at:
+        step = "PICKED_UP"
+    elif delivery and delivery.arrived_at_store_at:
+        step = "ARRIVED_AT_STORE"
+    elif driver is not None:
+        step = "ASSIGNED"
+    else:
+        step = "WAITING"
+
+    remaining_distance_km = None
+    eta_minutes = None
+    if order.status == OrderStatus.COMPLETED:
+        remaining_distance_km = 0.0
+        eta_minutes = 0
+    elif order.status not in TERMINAL:
+        if live and driver.current_latitude is not None and driver.current_longitude is not None:
+            if delivery and delivery.picked_up_at:
+                remaining_distance_km = distance_km(
+                    driver.current_latitude, driver.current_longitude, order.delivery_latitude, order.delivery_longitude
+                )
+            else:
+                remaining_distance_km = distance_km(
+                    driver.current_latitude, driver.current_longitude, order.restaurant.latitude, order.restaurant.longitude
+                )
+        elif order.restaurant is not None:
+            remaining_distance_km = distance_km(
+                order.restaurant.latitude, order.restaurant.longitude, order.delivery_latitude, order.delivery_longitude
+            )
+        if remaining_distance_km is not None:
+            eta_minutes = max(1, ceil(remaining_distance_km / 22.0 * 60))
+
+    breadcrumbs = []
+    if db is not None and live:
+        logs = list(
+            db.scalars(
+                select(DriverLocationLog)
+                .where(DriverLocationLog.order_id == order.id)
+                .order_by(DriverLocationLog.recorded_at.desc(), DriverLocationLog.id.desc())
+                .limit(150)
+            )
+        )
+        logs.reverse()
+        breadcrumbs = [
+            {
+                "latitude": number(r.latitude),
+                "longitude": number(r.longitude),
+                "heading": number(r.heading),
+                "speed_kmh": number(r.speed_kmh),
+                "recorded_at": r.recorded_at.isoformat() if r.recorded_at else None,
+            }
+            for r in logs
+        ]
+
+    return {
+        "order_id": order.id,
+        "order_code": order.order_code,
+        "status": customer_status(order.status),
+        "internal_status": order.status.value,
+        "step": step,
+        "updated_at": order.updated_at.isoformat(),
+        "pickup": {
+            "name": order.restaurant.name,
+            "address": order.restaurant.address,
+            "latitude": number(order.restaurant.latitude),
+            "longitude": number(order.restaurant.longitude),
+            "phone": order.restaurant.phone,
+        } if order.restaurant else None,
+        "dropoff": {
+            "address": order.delivery_address,
+            "latitude": number(order.delivery_latitude),
+            "longitude": number(order.delivery_longitude),
+        },
+        "driver": {
+            "id": driver.id,
+            "name": driver.user.full_name,
+            "license_plate": driver.license_plate,
+            "vehicle_type": driver.vehicle_type.value if driver.vehicle_type else None,
+            "phone": driver.user.phone if driver.user else None,
+            "rating_avg": number(driver.rating_avg),
+            "latitude": number(driver.current_latitude) if live else None,
+            "longitude": number(driver.current_longitude) if live else None,
+            "location_updated_at": driver.last_active_at.isoformat() if live and driver.last_active_at else None,
+        } if driver else None,
+        "remaining_distance_km": remaining_distance_km,
+        "eta_minutes": eta_minutes,
+        "breadcrumbs": breadcrumbs,
+        "location_available": bool(live and driver.current_latitude is not None and driver.current_longitude is not None),
+        "is_terminal": order.status in TERMINAL,
+    }
 
 
 def profile_data(user):

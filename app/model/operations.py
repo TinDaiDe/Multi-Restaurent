@@ -89,3 +89,34 @@ class UploadedFile(Base):
     size_bytes = Column(Integer, nullable=False)
     public_url = Column(String(500), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class DriverLocationLog(Base):
+    """Lịch sử tọa độ GPS của tài xế theo thời gian thực và theo từng chuyến giao hàng."""
+    __tablename__ = "driver_location_logs"
+    __table_args__ = (
+        Index("idx_driver_location_logs_driver_time", "driver_id", "recorded_at"),
+        Index("idx_driver_location_logs_order_time", "order_id", "recorded_at"),
+    )
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    driver_id = Column(BigInteger, ForeignKey("drivers.id", ondelete="CASCADE"), nullable=False)
+    order_id = Column(BigInteger, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
+    latitude = Column(Numeric(10, 7), nullable=False)
+    longitude = Column(Numeric(10, 7), nullable=False)
+    heading = Column(Numeric(6, 2), nullable=True)
+    speed_kmh = Column(Numeric(6, 2), nullable=True)
+    accuracy_m = Column(Numeric(8, 2), nullable=True)
+    is_anomaly = Column(Boolean, nullable=False, default=False)
+    recorded_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class SystemConfig(Base):
+    """Tham số cấu hình điều phối không gian & vận hành (Mục 4.5.1)."""
+    __tablename__ = "system_configs"
+
+    key = Column(String(64), primary_key=True)
+    value = Column(String(120), nullable=False)
+    unit = Column(String(32), nullable=True)
+    description = Column(String(300), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)

@@ -21,3 +21,5 @@ for file in router_dir.glob("*.py"):
     module = importlib.import_module(module_name)
     if hasattr(module, "router"):
         app.include_router(module.router)
+    if hasattr(module, "ws_router"):
+        app.include_router(module.ws_router)

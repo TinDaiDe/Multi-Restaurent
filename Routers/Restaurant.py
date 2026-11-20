@@ -18,7 +18,7 @@ from app.schemas.merchant import (
     MerchantOrderStatusPayload,
     MerchantProfileUpdatePayload,
 )
-from app.services import auth, merchant as merchant_service
+from app.services import auth, driver as driver_service, gps_hub, merchant as merchant_service
 from app.services.order_state_machine import (
     ActorRole,
     InvalidOrderTransitionError,
@@ -381,6 +381,15 @@ async def update_merchant_order_status(
         LIVE_ORDERS[clean_code].status = OrderStatus(response["status"])
         LIVE_ORDERS[clean_code].reject_or_cancel_reason = response["reason"]
     await ws_manager.broadcast({"event": "ORDER_UPDATED", **response})
+    gps_hub.notify_order(response["order_id"])
+    if response["status"] in {"CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "WAITING_FOR_DRIVER"}:
+        matched_drivers = driver_service.dispatch_order_to_nearby_drivers(db, response["order_id"])
+        for drv_id in matched_drivers:
+            await gps_hub.push_to_driver(
+                drv_id,
+                {"event": "NEW_OFFER", "offers": driver_service.offer_data(db, drv_id)},
+            )
+    await gps_hub.broadcast_admin({"event": "ORDER_UPDATED", **response})
     return response
 
 
@@ -399,6 +408,14 @@ async def mark_merchant_order_ready(
     if clean_code in LIVE_ORDERS:
         LIVE_ORDERS[clean_code].status = OrderStatus.READY_FOR_PICKUP
     await ws_manager.broadcast({"event": "ORDER_UPDATED", **response})
+    gps_hub.notify_order(response["order_id"])
+    matched_drivers = driver_service.dispatch_order_to_nearby_drivers(db, response["order_id"])
+    for drv_id in matched_drivers:
+        await gps_hub.push_to_driver(
+            drv_id,
+            {"event": "NEW_OFFER", "offers": driver_service.offer_data(db, drv_id)},
+        )
+    await gps_hub.broadcast_admin({"event": "ORDER_READY", **response})
     return response
 
 

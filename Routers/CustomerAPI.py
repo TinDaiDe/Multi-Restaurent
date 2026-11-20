@@ -1,6 +1,7 @@
 """16 customer endpoints. Existing HTML page routes remain in Customer.py."""
 import asyncio
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +13,7 @@ from app.model.customer import CartItem
 from app.model.entities import FoodItem, Menu, Order, OrderItem, OrderStatus, Restaurant, User
 from app.schemas.customer import AddCartItem, CreateOrder, UpdateCartItem, UpdateProfile
 from app.services.auth import current_customer, require_customer, token_user_id
-from app.services import customer as service
+from app.services import customer as service, gps_hub
 
 router = APIRouter(tags=["Customer"])
 PREFIX = "/api/v1/customer"
@@ -187,7 +188,7 @@ def order_history(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, l
 
 @router.get(PREFIX + "/orders/{order_id}/tracking")
 def track_order(order_id: int, user: User = Depends(current_customer), db: Session = Depends(get_db)):
-    return service.tracking_data(service.owned_order(db, user.id, order_id))
+    return service.tracking_data(service.owned_order(db, user.id, order_id), db=db)
 
 
 @router.get(PREFIX + "/orders/{order_id}")
@@ -222,35 +223,59 @@ def tracking_snapshot(token: str, order_id: int):
     user_id = token_user_id(token)
     with SessionLocal() as db:
         require_customer(db, user_id)
-        return service.tracking_data(service.owned_order(db, user_id, order_id))
+        return service.tracking_data(service.owned_order(db, user_id, order_id), db=db)
 
 
 @router.websocket("/ws/orders/{order_id}/tracking")
 async def order_tracking_socket(websocket: WebSocket, order_id: int):
-    """First frame: {"token":"<bearer token>"}. Push a DB snapshot every 2s."""
+    """First frame: {"token":"<bearer token>"}. Event-driven push (< 1s) with DB fallback."""
     await websocket.accept()
+    sub = None
     try:
         auth = await asyncio.wait_for(websocket.receive_json(), timeout=10)
         if not isinstance(auth, dict) or not isinstance(auth.get("token"), str):
             await websocket.close(code=4401, reason="Cần gửi token ở frame đầu.")
             return
         token = auth["token"]
+        sub = gps_hub.subscribe_order(order_id)
+        _, wake_event = sub
         while True:
+            wake_event.clear()
             snapshot = await run_in_threadpool(tracking_snapshot, token, order_id)
             await websocket.send_json({"event": "TRACKING_UPDATED", **snapshot})
             if snapshot["is_terminal"]:
                 await websocket.close(code=1000)
                 return
-            # Listening while waiting lets disconnect release this task promptly.
-            try:
-                await asyncio.wait_for(websocket.receive_text(), timeout=2)
-                # Incoming messages cannot speed up the sampling or update GPS.
-                await asyncio.sleep(2)
-            except asyncio.TimeoutError:
-                pass
+            disconnected = False
+            client_pinged = False
+            with anyio.move_on_after(0.9):
+                async with anyio.create_task_group() as tg:
+                    async def _wait_wake():
+                        await wake_event.wait()
+                        tg.cancel_scope.cancel()
+
+                    async def _wait_recv():
+                        nonlocal disconnected, client_pinged
+                        try:
+                            await websocket.receive_text()
+                            client_pinged = True
+                        except WebSocketDisconnect:
+                            disconnected = True
+                        finally:
+                            tg.cancel_scope.cancel()
+
+                    tg.start_soon(_wait_wake)
+                    tg.start_soon(_wait_recv)
+            if disconnected:
+                return
+            if client_pinged:
+                await anyio.sleep(0.2)
     except HTTPException as exc:
         await websocket.close(code={401: 4401, 403: 4403, 404: 4404}.get(exc.status_code, 1011), reason=str(exc.detail))
     except (asyncio.TimeoutError, ValueError, TypeError):
         await websocket.close(code=4401, reason="Frame xác thực không hợp lệ hoặc quá hạn.")
     except WebSocketDisconnect:
         pass
+    finally:
+        if sub is not None:
+            gps_hub.unsubscribe_order(order_id, sub)

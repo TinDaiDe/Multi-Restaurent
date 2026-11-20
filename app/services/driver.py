@@ -1,27 +1,97 @@
-"""Driver dispatch and delivery state machine backed by PostgreSQL/PostGIS."""
+"""Driver dispatch, PostGIS ST_DWithin scanning, GPS telemetry logs & delivery state machine."""
 from datetime import timedelta, timezone
 from decimal import Decimal
-from math import ceil
+from math import atan2, ceil, cos, degrees, radians, sin
 
 from fastapi import HTTPException
-from sqlalchemy import exists, func, select, update
+from geoalchemy2 import Geography
+from sqlalchemy import and_, cast, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.model.entities import (Delivery, DeliveryStatus, Driver, Order, OrderStatus, Payment,
-                                PaymentMethod, PaymentStatus, Restaurant, UserRole, WalletOwner,
-                                WalletTxType, utcnow)
-from app.model.operations import DriverOffer
-from app.services import audit
+                                PaymentMethod, PaymentStatus, Restaurant, User, UserRole, UserStatus,
+                                Wallet, WalletOwner, WalletTxType, utcnow)
+from app.model.operations import DriverLocationLog, DriverOffer, SystemConfig
+from app.services import audit, gps_hub
 from app.services.auth import require_role
-from app.services.customer import TERMINAL, customer_status, number
+from app.services.customer import TERMINAL, customer_status, distance_km, number
 from app.services.fees import money
 from app.services.finance import cod_reserve, post, release_reserve, wallets_for
 
 OFFER_SECONDS = 30
+DISPATCHABLE = (
+    OrderStatus.CONFIRMED,
+    OrderStatus.PREPARING,
+    OrderStatus.READY_FOR_PICKUP,
+    OrderStatus.WAITING_FOR_DRIVER,
+)
+PRIMARY_DISPATCH_RADIUS_KM = 3.0
+FALLBACK_DISPATCH_RADIUS_KM = 5.0
+DISPATCH_RADIUS_KM = FALLBACK_DISPATCH_RADIUS_KM
+MAX_DISPATCH_RETRY_COUNT = 3
+GPS_INTERVAL_SECONDS = 10
 GPS_MAX_AGE_SECONDS = 120
-DISPATCH_RADIUS_KM = 7
-DISPATCHABLE = {OrderStatus.CONFIRMED, OrderStatus.PREPARING, OrderStatus.READY_FOR_PICKUP, OrderStatus.WAITING_FOR_DRIVER}
+GEOFENCE_RADIUS_METERS = 250
+MAX_PLAUSIBLE_SPEED_KMH = 150.0
 ZERO = Decimal("0.00")
+
+
+def _parse_float(raw: str | None, default: float) -> float:
+    try:
+        return float(raw) if raw is not None else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_int(raw: str | None, default: int) -> int:
+    try:
+        return int(float(raw)) if raw is not None else default
+    except (TypeError, ValueError):
+        return default
+
+
+def get_dispatch_config(db) -> dict:
+    """Read spatial dispatch & GPS constants from system_configs with safe defaults."""
+    raw_map: dict[str, str] = {}
+    try:
+        rows = db.scalars(select(SystemConfig)).all()
+        raw_map = {row.key: row.value for row in rows}
+    except Exception:
+        pass
+    return {
+        "max_dispatch_radius_km": _parse_float(raw_map.get("MAX_DISPATCH_RADIUS_KM"), PRIMARY_DISPATCH_RADIUS_KM),
+        "fallback_dispatch_radius_km": _parse_float(raw_map.get("FALLBACK_DISPATCH_RADIUS_KM"), FALLBACK_DISPATCH_RADIUS_KM),
+        "driver_offer_timeout_sec": _parse_int(raw_map.get("DRIVER_OFFER_TIMEOUT_SEC"), OFFER_SECONDS),
+        "max_dispatch_retry_count": _parse_int(raw_map.get("MAX_DISPATCH_RETRY_COUNT"), MAX_DISPATCH_RETRY_COUNT),
+        "driver_gps_interval_sec": _parse_int(raw_map.get("DRIVER_GPS_INTERVAL_SEC"), GPS_INTERVAL_SECONDS),
+        "geofence_arrival_radius_m": _parse_float(raw_map.get("GEOFENCE_ARRIVAL_RADIUS_M"), GEOFENCE_RADIUS_METERS),
+        "max_plausible_speed_kmh": _parse_float(raw_map.get("MAX_PLAUSIBLE_SPEED_KMH"), MAX_PLAUSIBLE_SPEED_KMH),
+    }
+
+
+def compute_bearing_deg(lat1, lon1, lat2, lon2) -> float:
+    """Compute initial compass bearing (0..360 deg) between two WGS84 coordinates."""
+    phi1, phi2 = radians(float(lat1)), radians(float(lat2))
+    dlon = radians(float(lon2) - float(lon1))
+    y = sin(dlon) * cos(phi2)
+    x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dlon)
+    return round((degrees(atan2(y, x)) + 360.0) % 360.0, 2)
+
+
+def _is_postgres(db) -> bool:
+    return bool(db is not None and db.bind is not None and db.bind.dialect.name == "postgresql")
+
+
+def _spatial_within_and_distance(db, col_a, col_b, radius_km: float):
+    """Use PostGIS ST_DWithin(geography) on PostgreSQL (GiST index) and ST_DistanceSphere on SQLite tests."""
+    if _is_postgres(db):
+        geog_a = cast(col_a, Geography)
+        geog_b = cast(col_b, Geography)
+        within_expr = func.ST_DWithin(geog_a, geog_b, float(radius_km) * 1000.0)
+        dist_km_expr = func.ST_Distance(geog_a, geog_b) / 1000.0
+        return within_expr, dist_km_expr
+    dist_km_expr = func.ST_DistanceSphere(col_a, col_b) / 1000.0
+    return dist_km_expr <= float(radius_km), dist_km_expr
 
 
 def profile(db, user_id, *, lock=False):
@@ -55,59 +125,238 @@ def fresh_gps(driver):
 
 def driver_data(db, driver):
     wallet = driver.user.wallet
+    balance = number(wallet.balance) if wallet else 0
+    locked = number(wallet.locked_balance) if wallet else 0
     return {"id": driver.id, "is_online": driver.is_online, "is_busy": active_order(db, driver.id) is not None,
+            "license_plate": driver.license_plate,
+            "vehicle_type": driver.vehicle_type.value if driver.vehicle_type else None,
             "latitude": number(driver.current_latitude), "longitude": number(driver.current_longitude),
             "location_updated_at": driver.last_active_at.isoformat() if driver.last_active_at else None,
             "gps_is_fresh": bool(fresh_gps(driver)),
-            "wallet_balance": number(wallet.balance) if wallet else 0,
-            "wallet_locked_balance": number(wallet.locked_balance) if wallet else 0}
+            "wallet_balance": balance,
+            "wallet_locked_balance": locked,
+            "wallet_available_balance": round((balance or 0) - (locked or 0), 2),
+            "min_required_balance": number(wallet.min_required_balance) if wallet else 0,
+            "is_locked_for_dispatch": bool(wallet.is_locked_for_dispatch) if wallet else False}
 
 
 def issue_offers(db, driver):
-    """Called on GPS/status writes. Current-trip GET is read-only.
+    """Scan nearby DISPATCHABLE orders using PostGIS ST_DWithin (3.0 km primary, 5.0 km fallback).
 
     A driver gets up to five nearby offers, once per order. DECLINED/expired
     offers are never silently renewed. Other online drivers can still receive
-    the order on their next GPS update.
+    the order on their next GPS update or merchant dispatch trigger.
     """
     if not driver.is_online or not fresh_gps(driver) or active_order(db, driver.id):
-        return
+        return []
     wallet = driver.user.wallet
     if wallet is not None and wallet.is_locked_for_dispatch:
-        return
+        return []
+    cfg = get_dispatch_config(db)
     now = utcnow()
     pending_count = db.scalar(select(func.count()).select_from(DriverOffer)
                               .where(DriverOffer.driver_id == driver.id, DriverOffer.status == "OFFERED", DriverOffer.expires_at > now))
     slots = max(0, 5 - pending_count)
     if not slots:
-        return
-    distance = func.ST_DistanceSphere(Restaurant.geom, driver.geom) / 1000
+        return []
+
     prior = exists(select(DriverOffer.id).where(DriverOffer.order_id == Order.id, DriverOffer.driver_id == driver.id))
-    stmt = (select(Order.id).join(Restaurant, Restaurant.id == Order.restaurant_id)
-            .join(Delivery, Delivery.order_id == Order.id)
-            .where(Order.status.in_(DISPATCHABLE), Order.driver_id.is_(None), Delivery.driver_id.is_(None),
-                   Delivery.status == DeliveryStatus.BROADCASTING, Restaurant.is_active.is_(True),
-                   distance <= DISPATCH_RADIUS_KM, ~prior)
-            .order_by(distance, Order.created_at, Order.id).limit(slots))
-    for order_id in list(db.scalars(stmt)):
-        db.execute(insert(DriverOffer).values(order_id=order_id, driver_id=driver.id, status="OFFERED",
-                                            expires_at=now + timedelta(seconds=OFFER_SECONDS))
-                   .on_conflict_do_nothing(index_elements=[DriverOffer.order_id, DriverOffer.driver_id]))
+    active_other_offer = exists(
+        select(DriverOffer.id).where(
+            DriverOffer.order_id == Order.id,
+            DriverOffer.status == "OFFERED",
+            DriverOffer.expires_at > now,
+        )
+    )
+    offer_attempts_subq = (
+        select(DriverOffer.order_id.label("order_id"), func.count(DriverOffer.id).label("cnt"))
+        .group_by(DriverOffer.order_id)
+        .subquery()
+    )
+
+    created_ids: list[int] = []
+    tiers = (
+        (cfg["max_dispatch_radius_km"], False),
+        (cfg["fallback_dispatch_radius_km"], True),
+    )
+    use_pg = _is_postgres(db)
+    for radius_km, fallback_only in tiers:
+        remaining = slots - len(created_ids)
+        if remaining <= 0:
+            break
+        base_filters = [
+            Order.status.in_(DISPATCHABLE),
+            Order.driver_id.is_(None),
+            Delivery.driver_id.is_(None),
+            Delivery.status == DeliveryStatus.BROADCASTING,
+            Restaurant.is_active.is_(True),
+            ~prior,
+            func.coalesce(offer_attempts_subq.c.cnt, 0) < cfg["max_dispatch_retry_count"],
+        ]
+        if fallback_only:
+            base_filters.append(~active_other_offer)
+        if created_ids:
+            base_filters.append(Order.id.not_in(created_ids))
+
+        if use_pg:
+            within_expr, dist_km_expr = _spatial_within_and_distance(db, Restaurant.geom, driver.geom, radius_km)
+            stmt = (
+                select(Order.id)
+                .join(Restaurant, Restaurant.id == Order.restaurant_id)
+                .join(Delivery, Delivery.order_id == Order.id)
+                .outerjoin(offer_attempts_subq, offer_attempts_subq.c.order_id == Order.id)
+                .where(*base_filters, within_expr)
+                .order_by(dist_km_expr, Order.created_at, Order.id)
+                .limit(remaining)
+            )
+            tier_order_ids = list(db.scalars(stmt))
+        else:
+            stmt = (
+                select(Order.id, Restaurant.latitude, Restaurant.longitude, Order.created_at)
+                .join(Restaurant, Restaurant.id == Order.restaurant_id)
+                .join(Delivery, Delivery.order_id == Order.id)
+                .outerjoin(offer_attempts_subq, offer_attempts_subq.c.order_id == Order.id)
+                .where(*base_filters)
+            )
+            candidates = []
+            for oid, r_lat, r_lon, created_at in db.execute(stmt).all():
+                if r_lat is None or r_lon is None:
+                    continue
+                d_km = distance_km(driver.current_latitude, driver.current_longitude, r_lat, r_lon)
+                if d_km <= float(radius_km):
+                    candidates.append((d_km, created_at, oid))
+            candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+            tier_order_ids = [item[2] for item in candidates[:remaining]]
+
+        for order_id in tier_order_ids:
+            db.execute(
+                insert(DriverOffer)
+                .values(
+                    order_id=order_id,
+                    driver_id=driver.id,
+                    status="OFFERED",
+                    expires_at=now + timedelta(seconds=cfg["driver_offer_timeout_sec"]),
+                )
+                .on_conflict_do_nothing(index_elements=[DriverOffer.order_id, DriverOffer.driver_id])
+            )
+            created_ids.append(order_id)
+    return created_ids
+
+
+def dispatch_order_to_nearby_drivers(db, order_id: int) -> list[int]:
+    """Push-dispatch an order to online fresh-GPS drivers (3.0 km primary, 5.0 km fallback)."""
+    order = db.get(Order, order_id)
+    if order is None or order.driver_id is not None or order.status not in DISPATCHABLE:
+        return []
+    restaurant = db.get(Restaurant, order.restaurant_id)
+    delivery = db.scalar(select(Delivery).where(Delivery.order_id == order.id))
+    if not restaurant or not restaurant.is_active or not delivery or delivery.driver_id is not None or delivery.status != DeliveryStatus.BROADCASTING:
+        return []
+
+    cfg = get_dispatch_config(db)
+    now = utcnow()
+    existing_count = db.scalar(select(func.count()).select_from(DriverOffer).where(DriverOffer.order_id == order.id)) or 0
+    if existing_count >= cfg["max_dispatch_retry_count"]:
+        return []
+
+    prior_driver = exists(
+        select(DriverOffer.id).where(DriverOffer.order_id == order.id, DriverOffer.driver_id == Driver.id)
+    )
+    busy_driver = exists(
+        select(Order.id).where(Order.driver_id == Driver.id, Order.status.not_in(TERMINAL))
+    )
+    locked_wallet = exists(
+        select(Wallet.id).where(Wallet.user_id == Driver.user_id, Wallet.is_locked_for_dispatch.is_(True))
+    )
+    gps_cutoff = now - timedelta(seconds=GPS_MAX_AGE_SECONDS)
+    max_picks = max(1, cfg["max_dispatch_retry_count"] - existing_count)
+    use_pg = _is_postgres(db)
+
+    matched_driver_ids: list[int] = []
+    for radius_km in (cfg["max_dispatch_radius_km"], cfg["fallback_dispatch_radius_km"]):
+        if matched_driver_ids:
+            break
+        base_filters = [
+            Driver.is_online.is_(True),
+            Driver.current_latitude.is_not(None),
+            Driver.current_longitude.is_not(None),
+            Driver.last_active_at >= gps_cutoff,
+            User.status == UserStatus.ACTIVE,
+            ~prior_driver,
+            ~busy_driver,
+            ~locked_wallet,
+        ]
+        if use_pg:
+            within_expr, dist_km_expr = _spatial_within_and_distance(db, Driver.geom, restaurant.geom, radius_km)
+            stmt = (
+                select(Driver.id)
+                .join(User, User.id == Driver.user_id)
+                .where(*base_filters, within_expr)
+                .order_by(dist_km_expr, Driver.id)
+                .limit(max_picks)
+            )
+            matched_driver_ids = list(db.scalars(stmt))
+        else:
+            stmt = select(Driver.id, Driver.current_latitude, Driver.current_longitude).join(User, User.id == Driver.user_id).where(*base_filters)
+            candidates = []
+            for drv_id, d_lat, d_lon in db.execute(stmt).all():
+                d_km = distance_km(d_lat, d_lon, restaurant.latitude, restaurant.longitude)
+                if d_km <= float(radius_km):
+                    candidates.append((d_km, drv_id))
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            matched_driver_ids = [item[1] for item in candidates[:max_picks]]
+
+    for drv_id in matched_driver_ids:
+        db.execute(
+            insert(DriverOffer)
+            .values(
+                order_id=order.id,
+                driver_id=drv_id,
+                status="OFFERED",
+                expires_at=now + timedelta(seconds=cfg["driver_offer_timeout_sec"]),
+            )
+            .on_conflict_do_nothing(index_elements=[DriverOffer.order_id, DriverOffer.driver_id])
+        )
+    if matched_driver_ids:
+        db.commit()
+    return matched_driver_ids
 
 
 def offer_data(db, driver_id):
     now = utcnow()
+    driver = db.get(Driver, driver_id)
+    cfg = get_dispatch_config(db)
     rows = db.execute(select(DriverOffer, Order).join(Order, Order.id == DriverOffer.order_id)
                       .where(DriverOffer.driver_id == driver_id, DriverOffer.status == "OFFERED",
                              DriverOffer.expires_at > now, Order.driver_id.is_(None), Order.status.in_(DISPATCHABLE))
                       .order_by(DriverOffer.expires_at, DriverOffer.id)).all()
-    return [{"order_id": order.id, "order_code": order.order_code, "restaurant_name": order.restaurant.name,
-             "pickup_address": order.restaurant.address, "delivery_address": order.delivery_address,
-             "delivery_fee": number(order.delivery_fee),
-             "estimated_net_earning": number(money(order.delivery_fee * (1 - order.driver_commission_rate))),
-             "cod_amount": number(order.total_amount) if order.payment_method == PaymentMethod.COD and order.payment_status == PaymentStatus.UNPAID else 0,
-             "expires_at": offer.expires_at.isoformat(), "seconds_remaining": max(0, ceil((_aware(offer.expires_at) - now).total_seconds()))}
-            for offer, order in rows]
+    items = []
+    for offer, order in rows:
+        dist_pickup = (
+            distance_km(driver.current_latitude, driver.current_longitude, order.restaurant.latitude, order.restaurant.longitude)
+            if driver and driver.current_latitude is not None and driver.current_longitude is not None
+            else None
+        )
+        delivery_dist = distance_km(order.restaurant.latitude, order.restaurant.longitude, order.delivery_latitude, order.delivery_longitude)
+        tier = "3km" if (dist_pickup is None or dist_pickup <= cfg["max_dispatch_radius_km"]) else "5km_fallback"
+        items.append({
+            "order_id": order.id, "order_code": order.order_code, "restaurant_name": order.restaurant.name,
+            "pickup_address": order.restaurant.address,
+            "pickup_latitude": number(order.restaurant.latitude),
+            "pickup_longitude": number(order.restaurant.longitude),
+            "delivery_address": order.delivery_address,
+            "dropoff_latitude": number(order.delivery_latitude),
+            "dropoff_longitude": number(order.delivery_longitude),
+            "distance_to_pickup_km": dist_pickup,
+            "delivery_distance_km": delivery_dist,
+            "dispatch_radius_tier": tier,
+            "delivery_fee": number(order.delivery_fee),
+            "estimated_net_earning": number(money(order.delivery_fee * (1 - order.driver_commission_rate))),
+            "cod_amount": number(order.total_amount) if order.payment_method == PaymentMethod.COD and order.payment_status == PaymentStatus.UNPAID else 0,
+            "expires_at": offer.expires_at.isoformat(),
+            "seconds_remaining": max(0, ceil((_aware(offer.expires_at) - now).total_seconds())),
+        })
+    return items
 
 
 def trip_data(order):
@@ -134,6 +383,158 @@ def trip_data(order):
             "delivery_fee": number(order.delivery_fee), "driver_commission_rate": number(order.driver_commission_rate),
             "net_earning": number(delivery.driver_net_earning) if delivery else None,
             "proof_image_url": f"/api/v1/orders/{order.id}/delivery-proof" if delivery and delivery.proof_image_url else None}
+
+
+def record_location(db, user, payload) -> dict:
+    """Persist driver GPS point, log breadcrumbs, flag impossible jumps, scan offers & broadcast realtime."""
+    driver = profile(db, user.id, lock=True)
+    cfg = get_dispatch_config(db)
+    now = utcnow()
+
+    prev_lat, prev_lon = driver.current_latitude, driver.current_longitude
+    prev_ts = _aware(driver.last_active_at)
+    moved_km = None
+    implied_speed_kmh = None
+    heading = payload.heading
+
+    if prev_lat is not None and prev_lon is not None:
+        moved_km = distance_km(prev_lat, prev_lon, payload.latitude, payload.longitude)
+        if heading is None and moved_km >= 0.005:
+            heading = compute_bearing_deg(prev_lat, prev_lon, payload.latitude, payload.longitude)
+        if prev_ts is not None:
+            dt_sec = max(0.5, (now - prev_ts).total_seconds())
+            implied_speed_kmh = round(moved_km / (dt_sec / 3600.0), 2)
+
+    speed_val = payload.speed_kmh if payload.speed_kmh is not None else implied_speed_kmh
+    is_anomaly = bool(
+        implied_speed_kmh is not None
+        and implied_speed_kmh > cfg["max_plausible_speed_kmh"]
+        and (moved_km or 0) > 0.5
+    )
+
+    driver.current_latitude = payload.latitude
+    driver.current_longitude = payload.longitude
+    driver.last_active_at = now
+    if db.bind is not None and db.bind.dialect.name == "sqlite":
+        driver.geom = f"POINT({float(payload.longitude)} {float(payload.latitude)})"
+    db.flush()  # PostgreSQL recalculates geom; dispatch uses the new PostGIS point.
+
+    active = active_order(db, driver.id)
+    db.add(
+        DriverLocationLog(
+            driver_id=driver.id,
+            order_id=active.id if active else None,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+            heading=heading,
+            speed_kmh=speed_val,
+            accuracy_m=payload.accuracy_m,
+            is_anomaly=is_anomaly,
+            recorded_at=now,
+        )
+    )
+
+    if not active:
+        issue_offers(db, driver)
+
+    dist_pickup_m = None
+    dist_dropoff_m = None
+    within_pickup_geofence = None
+    within_dropoff_geofence = None
+    eta_minutes = None
+    if active:
+        pickup_km = distance_km(payload.latitude, payload.longitude, active.restaurant.latitude, active.restaurant.longitude)
+        dropoff_km = distance_km(payload.latitude, payload.longitude, active.delivery_latitude, active.delivery_longitude)
+        dist_pickup_m = round(pickup_km * 1000.0, 1)
+        dist_dropoff_m = round(dropoff_km * 1000.0, 1)
+        geofence_m = cfg["geofence_arrival_radius_m"]
+        within_pickup_geofence = dist_pickup_m <= geofence_m
+        within_dropoff_geofence = dist_dropoff_m <= geofence_m
+        target_km = dropoff_km if (active.delivery and active.delivery.picked_up_at) else pickup_km
+        eta_minutes = max(1, ceil(target_km / 22.0 * 60))
+
+    db.commit()
+    db.refresh(driver)
+
+    drv_payload = driver_data(db, driver)
+    gps_telemetry = {
+        "heading": heading,
+        "speed_kmh": speed_val,
+        "accuracy_m": payload.accuracy_m,
+        "is_anomaly": is_anomaly,
+        "active_order_id": active.id if active else None,
+        "distance_to_pickup_m": dist_pickup_m,
+        "distance_to_dropoff_m": dist_dropoff_m,
+        "within_pickup_geofence": within_pickup_geofence,
+        "within_dropoff_geofence": within_dropoff_geofence,
+        "eta_minutes": eta_minutes,
+    }
+
+    if active:
+        gps_hub.notify_order(active.id)
+    gps_hub.broadcast_admin_sync({
+        "event": "DRIVER_LOCATION_UPDATED",
+        "driver": drv_payload,
+        "gps_telemetry": gps_telemetry,
+    })
+
+    return {
+        "driver": drv_payload,
+        "offers": offer_data(db, driver.id) if driver.is_online else [],
+        "gps_telemetry": gps_telemetry,
+    }
+
+
+def route_history_data(db, order) -> dict:
+    """Return ordered GPS breadcrumbs for an order (hides live coords if terminal)."""
+    live = order.driver is not None and order.status not in TERMINAL
+    rows = list(
+        db.scalars(
+            select(DriverLocationLog)
+            .where(DriverLocationLog.order_id == order.id)
+            .order_by(DriverLocationLog.recorded_at.asc(), DriverLocationLog.id.asc())
+            .limit(500)
+        )
+    )
+    breadcrumbs = [
+        {
+            "latitude": number(r.latitude),
+            "longitude": number(r.longitude),
+            "heading": number(r.heading),
+            "speed_kmh": number(r.speed_kmh),
+            "accuracy_m": number(r.accuracy_m),
+            "is_anomaly": bool(r.is_anomaly),
+            "recorded_at": r.recorded_at.isoformat() if r.recorded_at else None,
+        }
+        for r in rows
+    ]
+    return {
+        "order_id": order.id,
+        "order_code": order.order_code,
+        "status": customer_status(order.status),
+        "internal_status": order.status.value,
+        "pickup": {
+            "name": order.restaurant.name,
+            "address": order.restaurant.address,
+            "latitude": number(order.restaurant.latitude),
+            "longitude": number(order.restaurant.longitude),
+        },
+        "dropoff": {
+            "address": order.delivery_address,
+            "latitude": number(order.delivery_latitude),
+            "longitude": number(order.delivery_longitude),
+        },
+        "current_driver": {
+            "id": order.driver.id,
+            "name": order.driver.user.full_name,
+            "license_plate": order.driver.license_plate,
+            "latitude": number(order.driver.current_latitude) if live else None,
+            "longitude": number(order.driver.current_longitude) if live else None,
+            "location_updated_at": order.driver.last_active_at.isoformat() if live and order.driver.last_active_at else None,
+        } if order.driver else None,
+        "breadcrumbs": breadcrumbs,
+        "total_points": len(breadcrumbs),
+    }
 
 
 def locked_order(db, order_id):
@@ -169,23 +570,41 @@ def respond(db, user, order_id, action):
         offer.status, offer.responded_at = "DECLINED", utcnow()
         audit.record(db, user.id, "DRIVER_OFFER_DECLINED", "order", order.id)
         db.commit()
+        gps_hub.broadcast_admin_sync({"event": "OFFER_DECLINED", "order_id": order.id, "driver_id": driver.id})
         return {"action": "DECLINE", "order_id": order.id, "idempotent": False}
     if (not driver.is_online or not fresh_gps(driver) or active_order(db, driver.id) is not None
             or order.driver_id is not None or delivery.driver_id is not None or order.status not in DISPATCHABLE
             or delivery.status != DeliveryStatus.BROADCASTING or not order.restaurant.is_active):
         raise HTTPException(409, "Tài xế/đơn không còn đủ điều kiện nhận cuốc.")
-    pickup_distance = db.scalar(select(func.ST_DistanceSphere(Restaurant.geom, Driver.geom) / 1000)
-                                .select_from(Restaurant).join(Driver, Driver.id == driver.id)
-                                .where(Restaurant.id == order.restaurant_id))
-    if pickup_distance is None or pickup_distance > DISPATCH_RADIUS_KM:
+    cfg = get_dispatch_config(db)
+    if _is_postgres(db):
+        _, dist_km_expr = _spatial_within_and_distance(db, Restaurant.geom, Driver.geom, cfg["fallback_dispatch_radius_km"])
+        pickup_distance = db.scalar(
+            select(dist_km_expr)
+            .select_from(Restaurant)
+            .join(Driver, Driver.id == driver.id)
+            .where(Restaurant.id == order.restaurant_id)
+        )
+    elif driver.current_latitude is not None and driver.current_longitude is not None and order.restaurant:
+        pickup_distance = distance_km(
+            driver.current_latitude,
+            driver.current_longitude,
+            order.restaurant.latitude,
+            order.restaurant.longitude,
+        )
+    else:
+        pickup_distance = None
+    if pickup_distance is None or pickup_distance > cfg["fallback_dispatch_radius_km"]:
         raise HTTPException(409, "Tài xế đã ra ngoài bán kính nhận cuốc.")
     wallet = wallets_for(db, {user.id: WalletOwner.DRIVER})[user.id]
     net = money(order.delivery_fee * (1 - order.driver_commission_rate))
     reserve = cod_reserve(order, net)
-    if wallet.is_locked_for_dispatch or wallet.balance - wallet.locked_balance < reserve:
+    required = max(reserve, wallet.min_required_balance) if reserve > ZERO else ZERO
+    if wallet.is_locked_for_dispatch or wallet.balance - wallet.locked_balance < required:
         raise HTTPException(409, "Ví tài xế đang khóa hoặc thiếu tiền khả dụng để đảm bảo COD.")
     wallet.locked_balance += reserve
     delivery.cod_reserved_amount = reserve
+    delivery.cod_reserve_released_at = None
     delivery.driver_id, delivery.status = driver.id, DeliveryStatus.ASSIGNED
     delivery.driver_net_earning = net
     delivery.assigned_at = utcnow()
@@ -197,6 +616,8 @@ def respond(db, user, order_id, action):
     audit.record(db, user.id, "DRIVER_OFFER_ACCEPTED", "order", order.id,
                  after={"driver_id": driver.id, "cod_reserved_amount": number(reserve)})
     db.commit()
+    gps_hub.notify_order(order.id)
+    gps_hub.broadcast_admin_sync({"event": "OFFER_ACCEPTED", "order_id": order.id, "order_code": order.order_code, "driver_id": driver.id})
     return {"action": "ACCEPT", "trip": trip_data(order), "idempotent": False}
 
 
@@ -235,6 +656,8 @@ def progress(db, user, order_id, step, *, cod_collected=False, proof_name=None):
         order.status = OrderStatus.DELIVERING
     audit.record(db, user.id, "DRIVER_STEP_CHANGED", "order", order.id, after={"step": step, "status": order.status.value})
     db.commit()
+    gps_hub.notify_order(order.id)
+    gps_hub.broadcast_admin_sync({"event": "TRIP_STEP_CHANGED", "order_id": order.id, "driver_id": driver.id, "step": step})
     return {"trip": trip_data(order), "idempotent": False}
 
 
@@ -283,4 +706,6 @@ def complete(db, user, order_id, *, cod_collected=False, proof_name=None):
                  after={"driver_id": driver.id, "net_earning": number(net), "cod_collected": number(delivery.cod_collected_amount),
                         "merchant_payout": number(merchant_net)})
     db.commit()
+    gps_hub.notify_order(order.id)
+    gps_hub.broadcast_admin_sync({"event": "DELIVERY_COMPLETED", "order_id": order.id, "driver_id": driver.id})
     return {"trip": trip_data(order), "idempotent": False}

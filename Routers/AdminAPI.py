@@ -1,23 +1,25 @@
-"""Admin endpoints 40–48. Every endpoint requires an ACTIVE ADMIN user."""
+"""Admin endpoints 40–48, plus live Dispatch Map WebSocket."""
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
+from starlette.concurrency import run_in_threadpool
 
-from app.model.database import get_db
-from app.model.entities import Driver, Order, OrderStatus, Restaurant, User, UserStatus
-from app.model.operations import AuditLog
+from app.model.database import SessionLocal, get_db
+from app.model.entities import Driver, Order, Restaurant, User, UserRole, UserStatus, utcnow
+from app.model.operations import AuditLog, DriverOffer
 from app.schemas.operations import CancelOrderPayload, FeeSettingsPayload, UserStatusPayload
-from app.services import admin as service
-from app.services.auth import current_admin
-from app.services.customer import TERMINAL, customer_status, number
+from app.services import admin as service, driver as driver_service, gps_hub
+from app.services.auth import current_admin, require_role, token_user_id
+from app.services.customer import TERMINAL, customer_status, distance_km, number
 from app.services.driver import GPS_MAX_AGE_SECONDS
 from app.services.fees import fees_data, get_fees
-from app.model.entities import utcnow
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Admin"], dependencies=[Depends(current_admin)])
+ws_router = APIRouter(tags=["Admin"])
 
 
 @router.get("/users")
@@ -89,27 +91,71 @@ def audit_logs(actor_id: int | None = Query(None, gt=0), action: str | None = Qu
             "total_pages": (total + page_size - 1) // page_size}
 
 
-@router.get("/dispatch/map")
-def dispatch_map(page: int = Query(1, ge=1), page_size: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
+def _build_dispatch_map(db: Session, page: int = 1, page_size: int = 100) -> dict:
     online = [Driver.is_online.is_(True), User.status == UserStatus.ACTIVE]
     total = db.scalar(select(func.count()).select_from(Driver).join(User, Driver.user_id == User.id).where(*online))
-    rows = db.execute(select(Driver, func.ST_Y(Driver.geom), func.ST_X(Driver.geom))
-                      .join(User, Driver.user_id == User.id).where(*online)
-                      .order_by(Driver.id).offset((page - 1) * page_size).limit(page_size)).all()
-    busy = set(db.scalars(select(Order.driver_id).where(Order.status.not_in(TERMINAL), Order.driver_id.is_not(None)).distinct()))
+    if driver_service._is_postgres(db):
+        rows = db.execute(select(Driver, func.ST_Y(Driver.geom), func.ST_X(Driver.geom))
+                          .join(User, Driver.user_id == User.id).where(*online)
+                          .order_by(Driver.id).offset((page - 1) * page_size).limit(page_size)).all()
+    else:
+        rows = db.execute(select(Driver, Driver.current_latitude, Driver.current_longitude)
+                          .join(User, Driver.user_id == User.id).where(*online)
+                          .order_by(Driver.id).offset((page - 1) * page_size).limit(page_size)).all()
+    active_orders = list(
+        db.scalars(select(Order).where(Order.status.not_in(TERMINAL), Order.driver_id.is_not(None)))
+    )
+    active_by_driver = {o.driver_id: o.order_code for o in active_orders}
     hot = db.execute(select(Restaurant.id, Restaurant.name, Restaurant.latitude, Restaurant.longitude,
                             func.count(Order.id), func.count(Order.id).filter(Order.driver_id.is_(None)))
                      .join(Order, Order.restaurant_id == Restaurant.id).where(Order.status.not_in(TERMINAL))
                      .group_by(Restaurant.id).order_by(func.count(Order.id).desc(), Restaurant.id).limit(501)).all()
+    offer_rows = db.execute(
+        select(DriverOffer, Order, Driver)
+        .join(Order, Order.id == DriverOffer.order_id)
+        .join(Driver, Driver.id == DriverOffer.driver_id)
+        .options(joinedload(Order.restaurant), joinedload(Driver.user))
+        .order_by(DriverOffer.created_at.desc(), DriverOffer.id.desc())
+        .limit(20)
+    ).all()
+    recent_offers = []
+    for offer, ord_obj, drv in offer_rows:
+        dist_km = (
+            distance_km(drv.current_latitude, drv.current_longitude, ord_obj.restaurant.latitude, ord_obj.restaurant.longitude)
+            if drv.current_latitude is not None and drv.current_longitude is not None and ord_obj.restaurant
+            else None
+        )
+        recent_offers.append({
+            "offer_id": offer.id,
+            "order_id": ord_obj.id,
+            "order_code": ord_obj.order_code,
+            "driver_id": drv.id,
+            "driver_name": drv.user.full_name if drv.user else None,
+            "restaurant_name": ord_obj.restaurant.name if ord_obj.restaurant else None,
+            "distance_km": dist_km,
+            "status": offer.status,
+            "expires_at": offer.expires_at.isoformat() if offer.expires_at else None,
+            "created_at": offer.created_at.isoformat() if offer.created_at else None,
+        })
     now = utcnow()
-    return {"drivers": [{"id": d.id, "name": d.user.full_name, "is_busy": d.id in busy,
-                          "latitude": lat, "longitude": lon,
+    return {"drivers": [{"id": d.id, "name": d.user.full_name, "is_busy": d.id in active_by_driver,
+                          "license_plate": d.license_plate,
+                          "vehicle_type": d.vehicle_type.value if d.vehicle_type else None,
+                          "active_order_code": active_by_driver.get(d.id),
+                          "latitude": number(lat), "longitude": number(lon),
                           "location_updated_at": d.last_active_at.isoformat() if d.last_active_at else None,
                           "gps_is_fresh": bool(d.last_active_at and (d.last_active_at.replace(tzinfo=timezone.utc) if d.last_active_at.tzinfo is None else d.last_active_at) >= now - timedelta(seconds=GPS_MAX_AGE_SECONDS) and lat is not None and lon is not None)} for d, lat, lon in rows],
             "hotspots": [{"restaurant_id": r[0], "name": r[1], "latitude": number(r[2]), "longitude": number(r[3]),
                           "active_orders": r[4], "unassigned_orders": r[5]} for r in hot[:500]],
+            "recent_offers": recent_offers,
+            "dispatch_config": driver_service.get_dispatch_config(db),
             "hotspots_truncated": len(hot) > 500, "page": page, "page_size": page_size, "total_drivers": total,
             "total_pages": (total + page_size - 1) // page_size}
+
+
+@router.get("/dispatch/map")
+def dispatch_map(page: int = Query(1, ge=1), page_size: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
+    return _build_dispatch_map(db, page=page, page_size=page_size)
 
 
 @router.get("/reports/overview")
@@ -126,3 +172,39 @@ def view_fees(db: Session = Depends(get_db)):
 @router.put("/settings/fees")
 def update_fees(payload: FeeSettingsPayload, actor: User = Depends(current_admin), db: Session = Depends(get_db)):
     return service.update_fees(db, actor, payload)
+
+
+def _admin_map_snapshot(token: str) -> dict:
+    user_id = token_user_id(token)
+    with SessionLocal() as db:
+        require_role(db, user_id, UserRole.ADMIN)
+        return _build_dispatch_map(db)
+
+
+@ws_router.websocket("/ws/admin/dispatch-map")
+async def admin_dispatch_map_socket(websocket: WebSocket):
+    """First frame: {"token":"<bearer token>"}. Streams live GPS & dispatch updates to Admin."""
+    await websocket.accept()
+    reg_entry = None
+    try:
+        auth = await asyncio.wait_for(websocket.receive_json(), timeout=10)
+        if not isinstance(auth, dict) or not isinstance(auth.get("token"), str):
+            await websocket.close(code=4401, reason="Cần gửi token ở frame đầu.")
+            return
+        snapshot = await run_in_threadpool(_admin_map_snapshot, auth["token"])
+        reg_entry = gps_hub.register_admin(websocket)
+        await websocket.send_json({"event": "MAP_SNAPSHOT", **snapshot})
+        while True:
+            text_msg = await websocket.receive_text()
+            if text_msg.strip().upper() == "REFRESH":
+                snap = await run_in_threadpool(_admin_map_snapshot, auth["token"])
+                await websocket.send_json({"event": "MAP_SNAPSHOT", **snap})
+    except HTTPException as exc:
+        await websocket.close(code={401: 4401, 403: 4403, 404: 4404}.get(exc.status_code, 1011), reason=str(exc.detail))
+    except (asyncio.TimeoutError, ValueError, TypeError):
+        await websocket.close(code=4401, reason="Frame xác thực không hợp lệ hoặc quá hạn.")
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if reg_entry is not None:
+            gps_hub.unregister_admin(reg_entry)

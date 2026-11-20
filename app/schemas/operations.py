@@ -17,6 +17,9 @@ class DriverStatusPayload(Payload):
 class DriverLocationPayload(Payload):
     latitude: Latitude
     longitude: Longitude
+    heading: float | None = Field(default=None, ge=0, le=360, allow_inf_nan=False)
+    speed_kmh: float | None = Field(default=None, ge=0, le=300, allow_inf_nan=False)
+    accuracy_m: float | None = Field(default=None, ge=0, le=5000, allow_inf_nan=False)
 
 
 class DriverResponsePayload(Payload):

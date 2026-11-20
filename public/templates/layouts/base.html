@@ -6,7 +6,10 @@
     <title>{% block title %}Lá Bếp{% endblock %}</title>
     <meta name="description" content="Khám phá món ngon cùng Lá Bếp">
     <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
     <link rel="stylesheet" href="{{ url_for('static', path='css/customer.css') }}">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script src="{{ url_for('static', path='js/gps-map-utils.js') }}"></script>
     {% block extra_css %}{% endblock %}
 </head>
 <body>

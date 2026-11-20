@@ -383,6 +383,7 @@ class Delivery(Base):
     arrived_at_store_at = Column(DateTime(timezone=True), nullable=True)
     settled_at = Column(DateTime(timezone=True), nullable=True)
     cod_reserved_amount = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    cod_reserve_released_at = Column(DateTime(timezone=True), nullable=True)
     picked_up_at = Column(DateTime(timezone=True), nullable=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
