@@ -100,12 +100,12 @@
       }
     });
     document.querySelectorAll("[data-auth-logout]").forEach((btn) => {
+      btn.hidden = !hasToken;
       btn.classList.toggle("hidden", !hasToken);
     });
     document.querySelectorAll("[data-auth-trigger]").forEach((btn) => {
-      if (hasToken && user) {
-        btn.title = `Đang đăng nhập: ${user.full_name || user.email} — Bấm để đổi tài khoản`;
-      }
+      btn.hidden = hasToken;
+      btn.classList.toggle("hidden", hasToken);
     });
   }
 
@@ -161,7 +161,11 @@
     }
     clearSession();
     showBannerToast("✓ Đã xóa phiên đăng nhập trên thiết bị này.");
-    window.location.reload();
+    if (window.location.pathname !== "/") {
+      window.location.replace("/");
+    } else {
+      window.location.reload();
+    }
   }
 
   function initModals() {
@@ -272,6 +276,15 @@
     });
     syncAuthBadges();
     window.App?.ui?.syncAccount();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("login") === "1") {
+      if (!getToken()) loginModal?.showModal();
+      params.delete("login");
+      const nextUrl =
+        window.location.pathname +
+        (params.toString() ? "?" + params.toString() : "");
+      window.history.replaceState(null, "", nextUrl);
+    }
   }
 
   window.LaBepAuth = {

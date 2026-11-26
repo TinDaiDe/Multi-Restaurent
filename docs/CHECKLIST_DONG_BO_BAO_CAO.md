@@ -4,7 +4,11 @@
 
 - 77 thao tác HTTP API (đếm theo cặp method + path), 4 WebSocket, 20 trang HTML.
 - 23 bảng ứng dụng; `spatial_ref_sys` của PostGIS không tính vào số này.
-- Migration mới nhất: **013**. Có thể nâng cấp database đã có 011 bằng `python migrations/run_migration.py --audit`.
+- Migration mới nhất: **014**. Có thể nâng cấp database đã có 011 bằng `python migrations/run_migration.py --audit` (chạy 012, 013 và 014).
+- Bảng chi tiết các migration cuối (`012`–`014`):
+  - `012_dispatch_generations.sql`: bổ sung `dispatch_generation` trên `orders` và `driver_offers`, cùng index `idx_driver_offers_order_generation` và `idx_payment_intents_unused_expiry` để tách ngân sách lời mời giữa các đợt điều phối lại và tối ưu dọn `payment_intents` hết hạn.
+  - `013_maps_and_delivery_demo.sql`: nâng một lần phạm vi giao mặc định quán mẫu Bếp Nhà (`bep-nha-com-ngon-moi-ngay`) từ 7 km lên 15 km có cờ `DEMO_DELIVERY_RADIUS_V13_MIGRATED` để không ghi đè lựa chọn tùy chỉnh.
+  - `014_driver_demo_orphan.sql`: sửa một lần đơn demo mồ côi `ORD-2026-087` (gỡ `driver_id` gán sẵn chưa có chuyến giao, tạo bản ghi `deliveries` trạng thái `BROADCASTING`, cập nhật `is_busy` tài xế và ghi `audit_logs` `DEMO_ASSIGNMENT_REPAIRED`, có cờ `DEMO_DRIVER_ORPHAN_V14_MIGRATED`, không động chạm ví/thanh toán).
 - Bảng nút thao tác/API: [API_UI_ACTIONS.md](API_UI_ACTIONS.md), [CSV](API_UI_Coverage.csv). Danh sách route: [API_ROUTES.csv](API_ROUTES.csv). Dùng danh sách hiện hành thay cho số “48 API” của bảng yêu cầu ban đầu.
 
 23 bảng: `users`, `restaurants`, `drivers`, `menus`, `food_items`, `orders`, `order_items`, `deliveries`, `payments`, `wallets`, `wallet_transactions`, `customer_cart_items`, `customer_vouchers`, `driver_offers`, `audit_logs`, `platform_fee_settings`, `revoked_tokens`, `uploaded_files`, `driver_location_logs`, `system_configs`, `order_reviews`, `login_attempts`, `payment_intents`.

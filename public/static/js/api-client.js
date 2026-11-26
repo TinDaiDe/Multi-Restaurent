@@ -182,11 +182,25 @@ class View {
     return `<div class="app-row"><button data-page="${data.page - 1}" ${data.page <= 1 ? "disabled" : ""}>← Trước</button><span>Trang ${data.page} / ${Math.max(1, data.total_pages || 0)} • ${data.total ?? data.total_drivers ?? 0} kết quả</span><button data-page="${data.page + 1}" ${data.page >= (data.total_pages || 1) ? "disabled" : ""}>Sau →</button></div>`;
   }
   static requireLogin(root, role) {
-    if (!App.api.token || (role && App.api.user?.role !== role)) {
-      root.innerHTML =
-        '<p class="app-error">Vui lòng đăng nhập đúng vai trò để sử dụng trang này.</p><button data-login>Đăng nhập</button>';
-      root.querySelector("[data-login]").onclick = () =>
+    const roleHome = {
+      CUSTOMER: "/",
+      RESTAURANT_MANAGER: "/restaurant/orders",
+      DRIVER: "/driver/order-board",
+      ADMIN: "/admin/dashboard",
+    };
+    const user = App.api.user;
+    if (!App.api.token || !user) {
+      root.innerHTML = "";
+      if (window.location.pathname !== "/") {
+        window.location.replace("/?login=1");
+      } else {
         document.getElementById("modal_login")?.showModal();
+      }
+      return false;
+    }
+    if (role && user.role !== role) {
+      root.innerHTML = "";
+      window.location.replace(roleHome[user.role] || "/");
       return false;
     }
     return true;
@@ -197,15 +211,117 @@ class View {
   static values(form) {
     return Object.fromEntries(new FormData(form));
   }
+  static closeIcon() {
+    return '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2.5 2.5l9 9m0-9l-9 9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+  }
+  static statusBadge(status) {
+    const tone =
+      {
+        PENDING_CONFIRMATION: "pending",
+        PENDING: "pending",
+        CONFIRMED: "cooking",
+        PREPARING: "cooking",
+        COOKING: "cooking",
+        READY_FOR_PICKUP: "delivering",
+        WAITING_FOR_DRIVER: "delivering",
+        PICKED_UP: "delivering",
+        DELIVERING: "delivering",
+        OUT_FOR_DELIVERY: "delivering",
+        COMPLETED: "done",
+        DELIVERED: "done",
+        CANCELLED: "cancelled",
+        REJECTED: "cancelled",
+      }[status] || "";
+    return `<span class="app-badge ${tone ? "app-badge--" + tone : ""}">${this.escape(this.label(status))}</span>`;
+  }
   static dialog(title, body) {
     const d = document.createElement("dialog");
     d.className = "app-dialog";
-    d.innerHTML = `<button type="button" class="app-close" aria-label="Đóng">×</button><h2>${this.escape(title)}</h2>${body}`;
+    d.innerHTML = `<button type="button" class="app-close" aria-label="Đóng">${this.closeIcon()}</button><h2>${this.escape(title)}</h2>${body}`;
     d.querySelector(".app-close").onclick = () => d.close();
     d.addEventListener("close", () => d.remove(), { once: true });
     document.body.append(d);
     d.showModal();
     return d;
+  }
+  static confirm(
+    title,
+    message,
+    { confirmText = "Xác nhận", cancelText = "Hủy", danger = false } = {},
+  ) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      const dialog = this.dialog(
+        title,
+        `<p>${this.escape(message)}</p><div class="app-dialog-actions"><button type="button" data-dialog-cancel>${this.escape(cancelText)}</button><button type="button" data-dialog-confirm class="${danger ? "app-danger-soft" : "app-primary"}">${this.escape(confirmText)}</button></div>`,
+      );
+      dialog.classList.add("app-confirm-dialog");
+      dialog.querySelector("[data-dialog-cancel]").onclick = () => {
+        done(false);
+        dialog.close();
+      };
+      dialog.querySelector("[data-dialog-confirm]").onclick = () => {
+        done(true);
+        dialog.close();
+      };
+      dialog.addEventListener("close", () => done(false), { once: true });
+    });
+  }
+  static prompt(
+    title,
+    label,
+    {
+      defaultValue = "",
+      placeholder = "",
+      confirmText = "Xác nhận",
+      cancelText = "Hủy",
+      required = true,
+      maxlength = 255,
+      danger = false,
+    } = {},
+  ) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      const attrs = [
+        required ? "required" : "",
+        maxlength ? `maxlength="${Number(maxlength)}"` : "",
+        placeholder ? `placeholder="${this.escape(placeholder)}"` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const dialog = this.dialog(
+        title,
+        `<form><label class="app-field">${this.escape(label)}<input name="prompt_value" type="text" value="${this.escape(defaultValue)}" ${attrs}></label><div class="app-dialog-actions"><button type="button" data-dialog-cancel>${this.escape(cancelText)}</button><button type="submit" class="${danger ? "app-danger-soft" : "app-primary"}">${this.escape(confirmText)}</button></div></form>`,
+      );
+      dialog.classList.add("app-confirm-dialog");
+      const input = dialog.querySelector('[name="prompt_value"]');
+      input?.focus();
+      dialog.querySelector("[data-dialog-cancel]").onclick = () => {
+        done(null);
+        dialog.close();
+      };
+      dialog.querySelector("form").onsubmit = (e) => {
+        e.preventDefault();
+        const val = (input?.value || "").trim();
+        if (required && !val) {
+          input?.focus();
+          return;
+        }
+        done(val);
+        dialog.close();
+      };
+      dialog.addEventListener("close", () => done(null), { once: true });
+    });
   }
   static image(value) {
     return typeof value === "string" &&

@@ -45,7 +45,7 @@ class LocationPicker {
   constructor(root,{address,latitude,longitude,center,onChange}={}) {
     this.root=root;this.address=address;this.latitude=latitude;this.longitude=longitude;this.onChange=onChange;this.center=center;
     this.acceptedAddress=address.value;
-    root.innerHTML='<div class="app-row"><button type="button" data-location-search>Tìm địa chỉ</button><button type="button" data-location-map>Chọn trên bản đồ</button><button type="button" data-location-gps>Dùng vị trí hiện tại</button></div><p data-location-state class="app-muted" aria-live="polite"></p>';
+    root.innerHTML='<div class="app-actions"><button type="button" data-location-search>Tìm địa chỉ</button><button type="button" data-location-map>Chọn trên bản đồ</button><button type="button" data-location-gps>Dùng vị trí hiện tại</button></div><p data-location-state class="app-muted" aria-live="polite"></p>';
     root.querySelector('[data-location-map]').onclick=()=>this.open(false);
     root.querySelector('[data-location-search]').onclick=()=>this.open(true);
     root.querySelector('[data-location-gps]').onclick=e=>View.run(e.currentTarget,()=>this.gps());
@@ -107,12 +107,13 @@ class LocationPicker {
 class ImageUploader {
   constructor(root,target,category='dish') {
     this.target=target;this.error=null;this.pending=null;
-    root.innerHTML=`<label class="app-field">Chọn ảnh từ thiết bị<input type="file" data-upload-file accept="image/jpeg,image/png,image/webp"></label><p class="app-muted">JPEG, PNG hoặc WebP; tối đa 5 MiB.</p><div data-upload-preview>${target.value?App.ui.foodImage(target.value,'Ảnh hiện tại','upload-preview'):''}</div><p data-upload-status aria-live="polite"></p>`;
-    const input=root.querySelector('[data-upload-file]'),status=root.querySelector('[data-upload-status]');
+    root.innerHTML=`<div class="app-upload-box"><span class="app-upload-label">Chọn ảnh từ thiết bị</span><label class="app-upload-control"><input type="file" data-upload-file class="sr-only" accept="image/jpeg,image/png,image/webp"><span class="app-upload-btn">Chọn tệp ảnh…</span><span class="app-upload-name" data-upload-name>Chưa chọn tệp</span></label><p class="app-muted">JPEG, PNG hoặc WebP; tối đa 5 MiB.</p></div><div data-upload-preview>${target.value?App.ui.foodImage(target.value,'Ảnh hiện tại','upload-preview'):''}</div><p data-upload-status aria-live="polite"></p>`;
+    const input=root.querySelector('[data-upload-file]'),status=root.querySelector('[data-upload-status]'),nameEl=root.querySelector('[data-upload-name]');
     input.onchange=()=>{
       const file=input.files[0];if(!file)return;
+      nameEl.textContent=file.name;
       this.error=null;
-      if(file.size>5*1024*1024){this.error=new Error('Ảnh tối đa 5 MiB.');status.textContent=this.error.message;input.value='';return;}
+      if(file.size>5*1024*1024){this.error=new Error('Ảnh tối đa 5 MiB.');status.textContent=this.error.message;input.value='';nameEl.textContent='Chưa chọn tệp';return;}
       input.disabled=true;status.textContent='Đang tải ảnh…';
       this.pending=(async()=>{try{
         const body=new FormData();body.append('file',file);body.append('category',category);

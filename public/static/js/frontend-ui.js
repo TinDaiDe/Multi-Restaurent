@@ -2,7 +2,7 @@
 class FrontendUI {
   foodImage(url, name, extra = "") {
     const safe = View.image(url);
-    return `<div class="food-photo ${extra}"><div class="food-photo-placeholder" aria-hidden="true"><svg viewBox="0 0 100 76" fill="none"><path d="M17 36h66c-2 21-15 32-33 32S19 57 17 36Z"/><path d="M11 36h78M35 18c-6-7 6-8 0-15M50 18c-6-7 6-8 0-15M65 18c-6-7 6-8 0-15M36 71h28"/></svg><span>từ căn bếp đến trái tim</span></div>${safe ? `<img data-food-image src="${safe}" alt="${View.escape(name)}" loading="lazy">` : ""}</div>`;
+    return `<div class="food-photo ${extra} ${safe ? "has-image" : "is-placeholder"}"><div class="food-photo-placeholder" aria-hidden="true"><svg viewBox="0 0 100 76" fill="none"><path d="M17 36h66c-2 21-15 32-33 32S19 57 17 36Z"/><path d="M11 36h78M35 18c-6-7 6-8 0-15M50 18c-6-7 6-8 0-15M65 18c-6-7 6-8 0-15M36 71h28"/></svg><span>từ căn bếp đến trái tim</span></div>${safe ? `<img data-food-image src="${safe}" alt="${View.escape(name)}" loading="lazy">` : ""}</div>`;
   }
   trapFocus(e, root) {
     const all = [
@@ -31,21 +31,37 @@ class FrontendUI {
   }
   syncAccount() {
     const user = App.api.user;
-    document
-      .querySelectorAll("[data-user-avatar]")
-      .forEach(
-        (el) =>
-          (el.textContent = (user?.full_name || "K")
-            .trim()
-            .charAt(0)
-            .toUpperCase()),
-      );
-    document
-      .querySelectorAll("[data-auth-label]")
-      .forEach(
-        (el) =>
-          (el.textContent = user && App.api.token ? "Tài khoản" : "Đăng nhập"),
-      );
+    const isLoggedIn = Boolean(user && App.api.token);
+    document.querySelectorAll("[data-user-avatar]").forEach((el) => {
+      el.hidden = !isLoggedIn;
+      el.classList.toggle("hidden", !isLoggedIn);
+      if (isLoggedIn) {
+        const display = (
+          user.full_name ||
+          user.username ||
+          user.email ||
+          "U"
+        ).trim();
+        const parts = display.split(/\s+/).filter(Boolean);
+        const initials =
+          parts.length >= 2
+            ? parts[0].charAt(0) + parts[parts.length - 1].charAt(0)
+            : display.slice(0, 1);
+        el.textContent = initials.toUpperCase();
+        el.title = `Hồ sơ cá nhân (${display})`;
+      } else {
+        el.textContent = "";
+      }
+    });
+    document.querySelectorAll("[data-auth-trigger]").forEach((btn) => {
+      btn.hidden = isLoggedIn;
+      btn.classList.toggle("hidden", isLoggedIn);
+      if (!isLoggedIn) btn.textContent = "Đăng nhập";
+    });
+    document.querySelectorAll("[data-auth-logout]").forEach((btn) => {
+      btn.hidden = !isLoggedIn;
+      btn.classList.toggle("hidden", !isLoggedIn);
+    });
     document
       .querySelectorAll("[data-nav-link],.sidebar-link,.driver-nav-link")
       .forEach((link) => {
@@ -61,7 +77,12 @@ class FrontendUI {
     document.addEventListener(
       "error",
       (e) => {
-        if (e.target.matches?.("[data-food-image]")) e.target.hidden = true;
+        if (e.target.matches?.("[data-food-image]")) {
+          e.target.hidden = true;
+          const box = e.target.closest(".food-photo");
+          box?.classList.remove("has-image");
+          box?.classList.add("is-placeholder");
+        }
       },
       true,
     );
@@ -137,7 +158,7 @@ class DishOptionsEditor {
     this.textarea.value = JSON.stringify({ groups: this.groups });
   }
   render() {
-    this.root.innerHTML = `<h3>Tùy chọn của món</h3><p class="app-muted">Thêm khẩu phần, mức cay hoặc món ăn kèm. Để trống nếu món không có tùy chọn.</p>${this.groups.map((g, i) => `<fieldset data-option-group="${i}" class="option-editor-group"><div class="app-row"><label class="app-field">Tên nhóm<input data-group-name value="${View.escape(g.name)}" placeholder="Ví dụ: Khẩu phần" maxlength="150" required></label><button type="button" data-option-action="remove-group" data-group="${i}">Xóa nhóm</button></div><div class="app-grid"><label class="app-field">Ít nhất bao nhiêu lựa chọn?<input data-group-min type="number" value="${g.min_select ?? (g.required ? 1 : 0)}" min="0" max="50" required></label><label class="app-field">Nhiều nhất bao nhiêu lựa chọn?<input data-group-max type="number" value="${g.max_select ?? (g.required ? 1 : g.options.length)}" min="1" max="50" required></label></div>${g.options.map((o, j) => `<div class="option-editor-row" data-option-row="${j}"><label class="app-field">Tên lựa chọn<input data-option-title value="${View.escape(o.title)}" placeholder="Ví dụ: Lớn" maxlength="150" required></label><label class="app-field">Giá thêm (đ)<input data-option-price type="number" value="${Number(o.price || 0)}" min="0" step="0.01" required></label><button type="button" aria-label="Xóa lựa chọn ${View.escape(o.title || String(j + 1))}" data-option-action="remove-option" data-group="${i}" data-option="${j}" ${g.options.length <= 1 ? "disabled" : ""}>×</button></div>`).join("")}<button type="button" data-option-action="add-option" data-group="${i}">+ Thêm lựa chọn</button></fieldset>`).join("")}<button type="button" data-option-action="add-group">+ Thêm nhóm tùy chọn</button>`;
+    this.root.innerHTML = `<h3>Tùy chọn của món</h3><p class="app-muted">Thêm khẩu phần, mức cay hoặc món ăn kèm. Để trống nếu món không có tùy chọn.</p>${this.groups.map((g, i) => `<fieldset data-option-group="${i}" class="option-editor-group"><div class="app-row"><label class="app-field">Tên nhóm<input data-group-name value="${View.escape(g.name)}" placeholder="Ví dụ: Khẩu phần" maxlength="150" required></label><button type="button" data-option-action="remove-group" data-group="${i}">Xóa nhóm</button></div><div class="app-grid"><label class="app-field">Ít nhất bao nhiêu lựa chọn?<input data-group-min type="number" value="${g.min_select ?? (g.required ? 1 : 0)}" min="0" max="50" required></label><label class="app-field">Nhiều nhất bao nhiêu lựa chọn?<input data-group-max type="number" value="${g.max_select ?? (g.required ? 1 : g.options.length)}" min="1" max="50" required></label></div>${g.options.map((o, j) => `<div class="option-editor-row" data-option-row="${j}"><label class="app-field">Tên lựa chọn<input data-option-title value="${View.escape(o.title)}" placeholder="Ví dụ: Lớn" maxlength="150" required></label><label class="app-field">Giá thêm (đ)<input data-option-price type="number" value="${Number(o.price || 0)}" min="0" step="0.01" required></label><button type="button" aria-label="Xóa lựa chọn ${View.escape(o.title || String(j + 1))}" data-option-action="remove-option" data-group="${i}" data-option="${j}" ${g.options.length <= 1 ? "disabled" : ""}>${View.closeIcon()}</button></div>`).join("")}<button type="button" data-option-action="add-option" data-group="${i}">+ Thêm lựa chọn</button></fieldset>`).join("")}<button type="button" data-option-action="add-group">+ Thêm nhóm tùy chọn</button>`;
     this.textarea.value = JSON.stringify({ groups: this.groups });
   }
 }

@@ -115,7 +115,7 @@ class AdminPortal {
     const q = new URLSearchParams({ page: this.page, page_size: 15 });
     if (this.filter) q.set("kind", this.filter);
     const d = await App.api.get("/api/v1/admin/orders/incidents?" + q);
-    this.root.innerHTML = `<div class="app-row"><h1>Giám sát đơn bất thường</h1><button data-expire>Quét đơn chờ xác nhận quá hạn</button></div><label class="app-field">Loại sự cố<select data-kind><option value="">Tất cả</option>${["CANCELLED", "UNASSIGNED", "DELAYED", "NO_DRIVER_ACCEPTED"].map((k) => `<option value="${k}" ${k === this.filter ? "selected" : ""}>${View.escape(View.label(k))}</option>`).join("")}</select></label><div class="app-panel">${d.items.map((o) => `<article class="app-row"><div><b>${View.escape(o.order_code)}</b> • ${View.escape(View.label(o.internal_status))}<p>${View.escape(o.reasons.join(", "))}</p></div><button data-order="${o.order_id}">Chi tiết & can thiệp</button></article>`).join("") || "<p>Không có đơn bất thường.</p>"}${View.pager(d)}</div>`;
+    this.root.innerHTML = `<div class="app-row"><h1>Giám sát đơn bất thường</h1><button data-expire>Quét đơn chờ xác nhận quá hạn</button></div><div class="app-filter-bar"><label class="app-field-compact">Loại sự cố<select data-kind><option value="">Tất cả</option>${["CANCELLED", "UNASSIGNED", "DELAYED", "NO_DRIVER_ACCEPTED"].map((k) => `<option value="${k}" ${k === this.filter ? "selected" : ""}>${View.escape(View.label(k))}</option>`).join("")}</select></label></div><div class="app-panel">${d.items.map((o) => `<article class="app-row"><div><div class="app-card-header"><b>${View.escape(o.order_code)}</b>${View.statusBadge(o.internal_status)}</div><p class="app-muted">${View.escape(o.reasons.join(", "))}</p></div><button data-order="${o.order_id}">Chi tiết & can thiệp</button></article>`).join("") || "<p>Không có đơn bất thường.</p>"}${View.pager(d)}</div>`;
     this.bindPager(() => this.orders());
     this.root.querySelector("[data-kind]").onchange = (e) => {
       this.filter = e.target.value;
@@ -203,7 +203,13 @@ class AdminPortal {
         }
         if (
           v.action === "cancel" &&
-          !confirm("Xác nhận hủy đúng đơn " + o.order_code + "?")
+          !(await View.confirm(
+            "Xác nhận hủy đơn?",
+            "Xác nhận hủy đúng đơn " +
+              o.order_code +
+              "? Hệ thống sẽ hoàn về ví khách nếu đã thanh toán.",
+            { confirmText: "Xác nhận hủy", danger: true },
+          ))
         )
           return;
         await App.api.post(`/api/v1/admin/orders/${id}/${v.action}`, body);
