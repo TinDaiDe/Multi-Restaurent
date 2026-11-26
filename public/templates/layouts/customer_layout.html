@@ -1,12 +1,23 @@
-{% extends "layouts/base.html" %}
-{% block body %}
-    {% include "components/navbar.html" %}
-    {% block content %}{% endblock %}
-    <div class="shell">{% include "components/footer.html" %}</div>
-    {% include "components/cart_drawer.html" %}
-    {% include "modals/auth/modal_login.html" %}
-    {% include "modals/auth/modal_register.html" %}
-    {% block modals %}{% endblock %}
+{% extends "layouts/base.html" %} {% block body_class %}page-customer{% endblock
+%} {% block body %} {% include "components/navbar.html" %}
+<div class="customer-page">
+  {% block content %}{% endblock %}
+  <div class="shell customer-footer">
+    {% include "components/footer.html" %}
+  </div>
+</div>
+<nav
+  id="customerBottomNav"
+  class="customer-bottom-nav"
+  aria-label="Điều hướng di động"
+>
+  <a href="/" data-nav-link><span aria-hidden="true">⌂</span>Khám phá</a>
+  <a href="/cart" data-nav-link><span aria-hidden="true">▢</span>Giỏ hàng</a>
+  <a href="/order-history" data-nav-link
+    ><span aria-hidden="true">▤</span>Đơn hàng</a
+  >
+  <a href="/profile" data-nav-link><span aria-hidden="true">♙</span>Hồ sơ</a>
+</nav>
+{% include "components/cart_drawer.html" %} {% block modals %}{% endblock %}
+<script src="{{ asset_url('js/customer-layout.js') }}"></script>
 {% endblock %}
-
-{% block scripts %}<script src="{{ url_for('static', path='js/customer-layout.js') }}"></script>{% endblock %}

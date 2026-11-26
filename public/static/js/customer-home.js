@@ -1,19 +1,180 @@
-const dishes=[
-{id:1,name:'Cơm gà nướng mật ong',shop:'Bếp Nhà • Cơm ngon mỗi ngày',cat:'Cơm',price:59000,rating:4.9,reviews:128,time:'20–30',distance:'1.2',badge:'BÁN CHẠY',image:'photo-1547592180-85f173990554',desc:'Gà nướng phủ sốt mật ong thơm dịu, dùng cùng cơm nóng, rau xanh và nước sốt đặc trưng. Một phần ăn đủ đầy cho ngày bận rộn.'},
-{id:2,name:'Bún bò Huế đặc biệt',shop:'Bún Bò Cô Ba • Hương vị miền Trung',cat:'Bún & Phở',price:65000,rating:4.8,reviews:96,time:'25–35',distance:'2.1',badge:'ĐƯỢC YÊU THÍCH',image:'photo-1569718212165-3a8278d5f624',desc:'Nước dùng đậm đà, thơm sả, ăn cùng bún, thịt bò và rau tươi. Chút cay nồng mang hương vị miền Trung vào bữa ăn.'},
-{id:3,name:'Salad rau củ & ức gà',shop:'The Green Bowl • Tươi ngon mỗi ngày',cat:'Ăn lành mạnh',price:69000,rating:4.9,reviews:84,time:'15–25',distance:'0.8',badge:'LỰA CHỌN XANH',image:'photo-1512621776951-a57141f2eefd',desc:'Rau củ tươi giòn kết hợp cùng ức gà và sốt mè rang. Bữa ăn nhẹ nhàng, nhiều màu sắc và tràn đầy cảm hứng.'},
-{id:4,name:'Burger bò phô mai',shop:'Burger Corner • Nướng tại bếp',cat:'Ăn nhanh',price:79000,rating:4.7,reviews:112,time:'20–30',distance:'1.5',badge:'',image:'photo-1568901346375-23c9450c58cd',desc:'Bánh burger mềm, bò nướng mọng nước và phô mai béo thơm, kết hợp rau tươi cùng sốt đặc trưng của quán.'},
-{id:5,name:'Pizza rau củ phô mai',shop:'Pizza Garden • Đế bánh thủ công',cat:'Ăn nhanh',price:119000,rating:4.8,reviews:76,time:'30–40',distance:'2.4',badge:'MÓN MỚI',image:'photo-1513104890138-7c749659a591',desc:'Đế bánh nướng giòn, sốt cà chua, rau củ nhiều màu và lớp phô mai tan chảy. Phần bánh phù hợp cho một bữa ăn vui vẻ.'},
-{id:6,name:'Trà đào cam sả',shop:'Mộc Tea • Chút tươi mát mỗi ngày',cat:'Đồ uống',price:35000,rating:4.8,reviews:153,time:'15–20',distance:'0.6',badge:'',image:'photo-1556679343-c7306c1976bc',desc:'Trà thanh nhẹ với đào, cam và hương sả dịu mát. Một thức uống tươi mới để bạn nghỉ ngơi giữa ngày.'},
-{id:7,name:'Phở bò tái',shop:'Phở Nhà • Nước dùng ninh mỗi sáng',cat:'Bún & Phở',price:55000,rating:4.9,reviews:92,time:'20–30',distance:'1.7',badge:'',image:'photo-1547592166-23ac45744acd',desc:'Bánh phở mềm cùng bò tái và nước dùng thơm. Dùng ngon hơn khi thêm rau thơm, chanh và chút tương ớt.'},
-{id:8,name:'Cơm cá hồi áp chảo',shop:'The Green Bowl • Tươi ngon mỗi ngày',cat:'Cơm',price:89000,rating:4.8,reviews:67,time:'25–35',distance:'0.8',badge:'',image:'photo-1467003909585-2f8a72700288',desc:'Cá hồi áp chảo vàng nhẹ, dùng cùng cơm và rau củ. Sốt chanh thanh dịu giúp bữa ăn thêm trọn vị.'},
-{id:9,name:'Bowl rau củ cầu vồng',shop:'The Green Bowl • Tươi ngon mỗi ngày',cat:'Ăn lành mạnh',price:65000,rating:4.7,reviews:51,time:'15–25',distance:'0.8',badge:'',image:'photo-1511690743698-d9d85f2fbf38',desc:'Một tô rau củ tươi nhiều sắc màu, kết hợp ngũ cốc và sốt nhẹ. Lựa chọn đơn giản cho ngày muốn ăn thanh đạm.'}
-];
-const $=s=>document.querySelector(s),money=n=>n.toLocaleString('vi-VN')+'đ',img=d=>'https://images.unsplash.com/'+d.image+'?auto=format&fit=crop&w=700&q=85';let selected=1,category='Tất cả',qty=1,size='Vừa',cart=[];try{cart=JSON.parse(localStorage.getItem('labep-cart')||'[]');if(!Array.isArray(cart))cart=[];cart=cart.filter(x=>dishes.some(d=>d.id===x.id)&&Number.isInteger(x.qty)&&x.qty>0&&['Vừa','Lớn'].includes(x.size));}catch{cart=[]}
-const cats=['Tất cả','Cơm','Bún & Phở','Ăn nhanh','Ăn lành mạnh','Đồ uống'];function categories(){ $('#categories').innerHTML=cats.map(c=>`<button class="${category===c?'active':''}" aria-pressed="${category===c}" data-cat="${c}">${c}</button>`).join('');}categories();
-function render(){let list=dishes.filter(d=>(category==='Tất cả'||d.cat===category)&&(d.name+' '+d.shop).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().includes($('#search').value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()));if($('#sort').value==='price')list.sort((a,b)=>a.price-b.price);if($('#sort').value==='rating')list.sort((a,b)=>b.rating-a.rating);if(list.length&&!list.some(d=>d.id===selected))select(list[0].id);$('#resultCount').textContent=list.length+' món ngon đang chờ bạn khám phá';$('#grid').innerHTML=list.length?list.map(d=>`<button class="card ${selected===d.id?'selected':''}" data-id="${d.id}" aria-pressed="${selected===d.id}" aria-label="Xem chi tiết ${d.name}"><div class="photo"><img src="${img(d)}" alt="${d.name} (ảnh minh họa)" loading="lazy">${d.badge?`<span class="badge">${d.badge}</span>`:''}</div><div class="cardbody"><h3>${d.name}</h3><div class="restaurant">${d.shop.split(' • ')[0]}</div><div class="stats"><span class="star">★ ${d.rating}</span><span>(${d.reviews})</span><span>·</span><span>${d.time} phút</span></div><div class="cardbottom"><span class="price">${money(d.price)}</span><span class="plus" aria-hidden="true">↗</span></div></div></button>`).join(''):'<p class="empty">Chưa tìm thấy món phù hợp. Thử từ khóa khác nhé.</p>';}
-function select(id){if(selected!==id){qty=1;size='Vừa'}selected=id;let d=dishes.find(x=>x.id===id);$('#detail').innerHTML=`<div class="detailtop">Một chút về món ngon <span>CHI TIẾT MÓN</span></div><div class="detailimage"><img src="${img(d)}" alt="${d.name} (ảnh minh họa)">${d.badge?`<span class="badge">${d.badge}</span>`:''}</div><div class="detailbody"><div class="eyebrow">${d.shop.split(' • ')[0]}</div><h2>${d.name}</h2><span class="restaurant">${d.shop.split(' • ')[1]}</span><p class="detaildesc">${d.desc}</p><div class="meta"><div><b class="star">★ ${d.rating}</b><span>${d.reviews} đánh giá</span></div><div><b>${d.time}</b><span>phút giao hàng</span></div><div><b>${d.distance} km</b><span>khoảng cách</span></div></div><div class="divider"></div><label>Chọn khẩu phần</label><div class="options"><button data-size="Vừa" class="${size==='Vừa'?'active':''}" aria-pressed="${size==='Vừa'}">Vừa · Tiêu chuẩn</button><button data-size="Lớn" class="${size==='Lớn'?'active':''}" aria-pressed="${size==='Lớn'}">Lớn · +15.000đ</button></div><label>Được chuẩn bị khi bạn đặt</label><div class="note">Món ăn và ảnh mang tính minh họa. Thời gian giao dự kiến có thể thay đổi theo khu vực.</div><div class="buyrow"><div><div class="sub" style="font-size:9px;margin-bottom:6px">Giá một phần</div><span class="price" style="font-size:23px">${money(d.price+(size==='Lớn'?15000:0))}</span></div><div class="quantity"><button data-qty="-1" aria-label="Giảm số lượng" ${qty===1?'disabled':''}>−</button><b>${qty}</b><button data-qty="1" aria-label="Tăng số lượng">+</button></div></div><button class="add" id="addCart"><span>＋ Thêm vào giỏ hàng</span><b>${money((d.price+(size==='Lớn'?15000:0))*qty)}</b></button><p class="hint">Di chuột hoặc chạm vào món để xem chi tiết</p></div>`;document.querySelectorAll('.card').forEach(c=>{c.classList.toggle('selected',+c.dataset.id===id);c.setAttribute('aria-pressed',+c.dataset.id===id)})}
-$('#categories').addEventListener('click',e=>{if(e.target.dataset.cat){category=e.target.dataset.cat;categories();render()}});$('#search').addEventListener('input',render);$('#sort').addEventListener('change',render);$('#grid').addEventListener('pointerover',e=>{const c=e.target.closest('.card');if(c&&e.pointerType==='mouse'&&selected!==+c.dataset.id)select(+c.dataset.id)});$('#grid').addEventListener('focusin',e=>{const c=e.target.closest('.card');if(c)select(+c.dataset.id)});$('#grid').addEventListener('click',e=>{const c=e.target.closest('.card');if(c){select(+c.dataset.id);if(matchMedia('(max-width:800px)').matches)$('#detail').scrollIntoView({behavior:'smooth',block:'start'})}});
-let timer;$('#detail').addEventListener('click',e=>{const s=e.target.closest('[data-size]'),q=e.target.closest('[data-qty]');if(s){size=s.dataset.size;select(selected)}if(q){qty=Math.max(1,Math.min(99,qty+ +q.dataset.qty));select(selected)}if(e.target.closest('#addCart')){let row=cart.find(x=>x.id===selected&&x.size===size);if(row)row.qty+=qty;else cart.push({id:selected,size,qty});try{localStorage.setItem('labep-cart',JSON.stringify(cart))}catch{}updateCart();$('#toast').textContent='Đã thêm '+qty+' phần vào giỏ hàng';$('#toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('#toast').hidden=true,2600)}});
-function updateCart(){ $('#cartCount').textContent=cart.reduce((s,x)=>s+x.qty,0);$('#cartItems').innerHTML=cart.length?cart.map((x,i)=>{const d=dishes.find(d=>d.id===x.id);return `<div class="cartitem"><div><b>${d.name}</b><small>Phần ${x.size.toLowerCase()} · Số lượng: ${x.qty}</small><small>${money((d.price+(x.size==='Lớn'?15000:0))*x.qty)}</small></div><button data-remove="${i}" aria-label="Xóa ${d.name}">Xóa</button></div>`}).join(''):'<p class="note">Giỏ hàng đang trống. Chọn một món ngon nhé!</p>';$('#cartTotal').textContent=money(cart.reduce((s,x)=>s+(dishes.find(d=>d.id===x.id).price+(x.size==='Lớn'?15000:0))*x.qty,0));}
-$('#cartOpen').onclick=()=>{$('#cartModal').hidden=false;$('#cartClose').focus()};function closeCart(){$('#cartModal').hidden=true;$('#cartOpen').focus()}$('#cartClose').onclick=closeCart;$('#cartModal').onclick=e=>{if(e.target===$('#cartModal'))closeCart();const b=e.target.closest('[data-remove]');if(b){cart.splice(+b.dataset.remove,1);try{localStorage.setItem('labep-cart',JSON.stringify(cart))}catch{}updateCart();$('#cartClose').focus()}};document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#cartModal').hidden)closeCart();if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus()}if(e.key==='Tab'&&!$('#cartModal').hidden){const els=[...$('#cartModal').querySelectorAll('button')];if(e.shiftKey&&document.activeElement===els[0]){e.preventDefault();els.at(-1).focus()}else if(!e.shiftKey&&document.activeElement===els.at(-1)){e.preventDefault();els[0].focus()}}});select(1);render();updateCart();
+class CustomerHome {
+  constructor() {
+    this.page = 1;
+    this.category = "";
+    this.generation = 0;
+    this.selection = 0;
+    this.selectedId = null;
+    this.detail = document.getElementById("detail");
+    this.mobile = matchMedia("(max-width: 959px)");
+  }
+  async init() {
+    let timer;
+    document.getElementById("search").oninput = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        this.page = 1;
+        this.load();
+      }, 250);
+    };
+    document.getElementById("sort").onchange = () => {
+      this.page = 1;
+      this.load();
+    };
+    document.getElementById("categories").onclick = (e) => {
+      const b = e.target.closest("[data-category]");
+      if (b) {
+        this.category = b.dataset.category;
+        this.page = 1;
+        this.load();
+      }
+    };
+    document.getElementById("grid").onclick = (e) => {
+      const b = e.target.closest("[data-dish]");
+      if (b) this.select(b.dataset.dish, true);
+    };
+    document.getElementById("homePager").onclick = (e) => {
+      const p = e.target.closest("[data-page]");
+      if (p && !p.disabled) {
+        this.page = Number(p.dataset.page);
+        this.load();
+      }
+    };
+    document.getElementById("detailBackdrop").onclick = () => this.close();
+    document.addEventListener("keydown", (e) => {
+      if (
+        e.key === "/" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !["INPUT", "TEXTAREA", "SELECT"].includes(
+          document.activeElement.tagName,
+        )
+      ) {
+        e.preventDefault();
+        document.getElementById("search").focus();
+      }
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) this.close();
+      if (
+        e.key === "Tab" && !document.querySelector("dialog[open]") &&
+        this.mobile.matches &&
+        this.detail.classList.contains("is-open")
+      )
+        App.ui.trapFocus(e, this.detail);
+    });
+    this.mobile.addEventListener("change", () => this.close());
+    this.featured();
+    await this.load();
+  }
+  async featured() {
+    const root = document.getElementById("featuredRestaurants");
+    try {
+      const data = await App.api.get(
+        "/api/v1/customer/restaurants/featured?limit=6",
+      );
+      root.innerHTML = data.items
+        .map(
+          (r) =>
+            `<a href="/restaurant/${r.id}" title="Xem thực đơn ${View.escape(r.name)}">${View.escape(r.name)} <span>★ ${r.rating_avg}</span></a>`,
+        )
+        .join("");
+      root.parentElement.hidden = !data.items.length;
+    } catch {
+      root.parentElement.hidden = true;
+    }
+  }
+  async load() {
+    const gen = ++this.generation;
+    const results = document.getElementById("foodResults");
+    results.setAttribute("aria-busy", "true");
+    try {
+      const q = new URLSearchParams({
+        q: document.getElementById("search").value,
+        sort: document.getElementById("sort").value,
+        page: this.page,
+        limit: 12,
+      });
+      if (this.category) q.set("category", this.category);
+      const data = await App.api.get(
+        "/api/v1/customer/dishes/recommended?" + q,
+      );
+      if (gen !== this.generation) return;
+      document.getElementById("categories").innerHTML = ["", ...data.categories]
+        .map(
+          (c) =>
+            `<button type="button" data-category="${View.escape(c)}" aria-pressed="${c === this.category}" class="${c === this.category ? "active" : ""}">${View.escape(c || "Tất cả")}</button>`,
+        )
+        .join("");
+      document.getElementById("resultCount").textContent =
+        `${data.total} món để bạn lựa chọn`;
+      document.getElementById("grid").innerHTML =
+        data.items
+          .map(
+            (d) =>
+              `<button type="button" class="food-card" data-dish="${d.id}" aria-pressed="${Number(d.id) === Number(this.selectedId)}" aria-label="Xem ${View.escape(d.name)}">${App.ui.foodImage(d.image_url, d.name)}<div class="food-card-body"><span class="food-shop">${View.escape(d.restaurant.name)}</span><h3>${View.escape(d.name)}</h3><div class="food-meta"><span>★ ${d.restaurant.rating_avg}</span><span>${d.prep_time_minutes || d.restaurant.prep_time_minutes} phút chuẩn bị</span></div><div class="food-card-bottom"><b>${View.money(d.price)}</b><span aria-hidden="true">↗</span></div></div></button>`,
+          )
+          .join("") ||
+        '<div class="empty-state"><h3>Chưa tìm thấy món phù hợp</h3><p>Thử một từ khóa hoặc danh mục khác nhé.</p></div>';
+      const pager = document.getElementById("homePager");
+      pager.innerHTML = data.total_pages > 1 ? View.pager(data) : "";
+      pager.hidden = data.total_pages <= 1;
+      results.scrollTop = 0;
+      if (data.items.length) this.select(data.items[0].id, false);
+      else this.clearSelection();
+    } catch (e) {
+      if (gen === this.generation) {
+        View.error(document.getElementById("grid"), e);
+        this.clearSelection();
+      }
+    } finally {
+      if (gen === this.generation) results.setAttribute("aria-busy", "false");
+    }
+  }
+  clearSelection() {
+    this.selection++;
+    this.selectedId = null;
+    this.detail.innerHTML =
+      '<div class="detail-empty"><span aria-hidden="true">♧</span><h2>Chọn một món ngon</h2><p>Thông tin món và thực đơn quán sẽ hiện ở đây.</p></div>';
+  }
+  async select(id, reveal = false) {
+    const gen = ++this.selection;
+    try {
+      const d = await App.api.get("/api/v1/customer/dishes/" + id);
+      if (gen !== this.selection) return;
+      this.selectedId = d.id;
+      document
+        .querySelectorAll("[data-dish]")
+        .forEach((b) =>
+          b.setAttribute(
+            "aria-pressed",
+            String(Number(b.dataset.dish) === Number(d.id)),
+          ),
+        );
+      App.DishDetailPanel.render(this.detail,d,{onClose:()=>this.close(),onRestaurant:()=>App.RestaurantBrowser.open(d.restaurant_id,d.id,id=>this.select(id,false))});
+      if (reveal && this.mobile.matches) {
+        this.returnFocus = document.activeElement;
+        this.detail.classList.add("is-open");
+        this.detail.setAttribute("role", "dialog");
+        this.detail.setAttribute("aria-modal", "true");
+        document.getElementById("detailBackdrop").hidden = false;
+        document.body.classList.add("detail-open");
+        this.detail.querySelector(".detail-close").focus();
+      }
+
+    } catch (e) {
+      if (gen === this.selection) View.toast(e.message);
+    }
+  }
+  close() {
+    const wasOpen = this.detail.classList.contains("is-open");
+    this.detail.classList.remove("is-open");
+    this.detail.removeAttribute("role");
+    this.detail.removeAttribute("aria-modal");
+    document.getElementById("detailBackdrop").hidden = true;
+    document.body.classList.remove("detail-open");
+    if (wasOpen && this.mobile.matches && this.returnFocus?.isConnected)
+      this.returnFocus.focus();
+  }
+}
+document.addEventListener("DOMContentLoaded", () => {
+  if (document.getElementById("foodResults")) new CustomerHome().init();
+});

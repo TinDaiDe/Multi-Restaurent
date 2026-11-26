@@ -11,6 +11,39 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dev_user -d restaurent_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build: .
+    container_name: labep_fastapi_app
+    restart: unless-stopped
+    depends_on:
+      postgres-gis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://dev_user:dev_password@postgres-gis:5432/restaurent_db
+      AUTH_SECRET: ${AUTH_SECRET:-labep-docker-default-secret-key-change-me-32chars}
+      UPLOAD_DIR: /app/uploads
+      DELIVERY_PROOF_DIR: /app/delivery_proofs
+      PHOTON_BASE_URL: ${PHOTON_BASE_URL:-https://photon.komoot.io}
+      OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}
+      AUTO_SEED: ${AUTO_SEED:-false}
+      ENABLE_SANDBOX_WALLET: ${ENABLE_SANDBOX_WALLET:-false}
+      ENABLE_SANDBOX_PAYMENTS: ${ENABLE_SANDBOX_PAYMENTS:-false}
+      ENABLE_BACKGROUND_MAINTENANCE: ${ENABLE_BACKGROUND_MAINTENANCE:-false}
+      MAINTENANCE_INTERVAL_SECONDS: ${MAINTENANCE_INTERVAL_SECONDS:-30}
+      MAINTENANCE_ACTOR_ID: ${MAINTENANCE_ACTOR_ID:-}
+    volumes:
+      - app_uploads:/app/uploads
+      - app_proofs:/app/delivery_proofs
 
 volumes:
   postgres_data:
+  app_uploads:
+  app_proofs:

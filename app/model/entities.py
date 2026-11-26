@@ -5,7 +5,8 @@
 - Thực thể giao dịch & vận hành: Order, OrderItem, Delivery, Payment, Wallet, WalletTransaction
 ánh xạ trực tiếp tới các bảng dữ liệu trong PostgreSQL + PostGIS.
 """
-from datetime import datetime, time
+
+from datetime import datetime, time, timezone
 from decimal import Decimal
 from enum import Enum as PyEnum
 from typing import List, Optional
@@ -14,6 +15,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    Computed,
     DateTime,
     Float,
     ForeignKey,
@@ -30,6 +32,10 @@ from sqlalchemy.orm import relationship
 from geoalchemy2 import Geometry
 
 from app.model.database import Base
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
 
 
 # =============================================================================
@@ -111,6 +117,7 @@ class WalletTxType(str, PyEnum):
 # =============================================================================
 class User(Base):
     """Bảng USERS: Quản lý tài khoản toàn hệ thống và phân quyền RBAC."""
+
     __tablename__ = "users"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
@@ -131,15 +138,29 @@ class User(Base):
         index=True,
     )
     avatar_url = Column(String(500), nullable=True)
+    delivery_addresses = Column(JSONB, nullable=False, default=list)
     is_verified = Column(Boolean, nullable=False, default=False)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
     # Relationships
-    restaurant = relationship("Restaurant", back_populates="owner", uselist=False, cascade="all, delete-orphan")
-    driver_profile = relationship("Driver", back_populates="user", uselist=False, cascade="all, delete-orphan")
-    orders = relationship("Order", foreign_keys="[Order.customer_id]", back_populates="customer")
-    wallet = relationship("Wallet", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    restaurant = relationship(
+        "Restaurant",
+        back_populates="owner",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    driver_profile = relationship(
+        "Driver", back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    orders = relationship(
+        "Order", foreign_keys="[Order.customer_id]", back_populates="customer"
+    )
+    wallet = relationship(
+        "Wallet", back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
     payments = relationship("Payment", back_populates="payer")
 
     def __repr__(self) -> str:
@@ -148,17 +169,24 @@ class User(Base):
 
 class Restaurant(Base):
     """Bảng RESTAURANTS: Thông tin nhà hàng, giờ mở cửa & tọa độ địa lý PostGIS."""
+
     __tablename__ = "restaurants"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    owner_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    owner_id = Column(
+        BigInteger,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
     name = Column(String(200), nullable=False)
     slug = Column(String(250), nullable=False, unique=True, index=True)
     phone = Column(String(20), nullable=False)
     address = Column(String(300), nullable=False)
     latitude = Column(Numeric(10, 7), nullable=False)
     longitude = Column(Numeric(10, 7), nullable=False)
-    max_delivery_radius_km = Column(Float, nullable=False, default=7.0)
+    max_delivery_radius_km = Column(Float, nullable=False, default=15.0)
     opening_time = Column(Time, nullable=False, default=time(7, 0))
     closing_time = Column(Time, nullable=False, default=time(21, 30))
     is_active = Column(Boolean, nullable=False, default=True)
@@ -168,16 +196,25 @@ class Restaurant(Base):
     rating_count = Column(Integer, nullable=False, default=0)
     avatar_url = Column(String(500), nullable=True)
     banner_url = Column(String(500), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
     # PostGIS Point (SRID 4326)
-    geom = Column(Geometry(geometry_type="POINT", srid=4326), nullable=True)
+    geom = Column(
+        Geometry(geometry_type="POINT", srid=4326),
+        Computed("ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)", persisted=True),
+    )
 
     # Relationships
     owner = relationship("User", back_populates="restaurant")
-    menus = relationship("Menu", back_populates="restaurant", cascade="all, delete-orphan")
-    food_items = relationship("FoodItem", back_populates="restaurant", cascade="all, delete-orphan")
+    menus = relationship(
+        "Menu", back_populates="restaurant", cascade="all, delete-orphan"
+    )
+    food_items = relationship(
+        "FoodItem", back_populates="restaurant", cascade="all, delete-orphan"
+    )
     orders = relationship("Order", back_populates="restaurant")
 
     def __repr__(self) -> str:
@@ -186,10 +223,17 @@ class Restaurant(Base):
 
 class Driver(Base):
     """Bảng DRIVERS: Thông tin tài xế, phương tiện, tọa độ trực tiếp và trạng thái."""
+
     __tablename__ = "drivers"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    user_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    user_id = Column(
+        BigInteger,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
     vehicle_type = Column(
         Enum(VehicleType, name="vehicle_type_enum", native_enum=True),
         nullable=False,
@@ -204,11 +248,19 @@ class Driver(Base):
     rating_count = Column(Integer, nullable=False, default=0)
     wallet_balance = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     last_active_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
     # PostGIS Point (SRID 4326)
-    geom = Column(Geometry(geometry_type="POINT", srid=4326), nullable=True)
+    geom = Column(
+        Geometry(geometry_type="POINT", srid=4326),
+        Computed(
+            "CASE WHEN current_longitude IS NOT NULL AND current_latitude IS NOT NULL THEN ST_SetSRID(ST_MakePoint(current_longitude, current_latitude), 4326) ELSE NULL END",
+            persisted=True,
+        ),
+    )
 
     # Relationships
     user = relationship("User", back_populates="driver_profile")
@@ -221,32 +273,55 @@ class Driver(Base):
 
 class Menu(Base):
     """Bảng MENUS: Danh mục thực đơn của từng nhà hàng."""
+
     __tablename__ = "menus"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    restaurant_id = Column(BigInteger, ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False, index=True)
+    restaurant_id = Column(
+        BigInteger,
+        ForeignKey("restaurants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     name = Column(String(150), nullable=False)
     description = Column(String(500), nullable=True)
     display_order = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="menus")
-    food_items = relationship("FoodItem", back_populates="menu", cascade="all, delete-orphan")
+    food_items = relationship(
+        "FoodItem", back_populates="menu", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
-        return f"<Menu id={self.id} name='{self.name}' restaurant_id={self.restaurant_id}>"
+        return (
+            f"<Menu id={self.id} name='{self.name}' restaurant_id={self.restaurant_id}>"
+        )
 
 
 class FoodItem(Base):
     """Bảng FOOD_ITEMS: Từng món ăn chi tiết, giá tiền, trạng thái còn/hết hàng."""
+
     __tablename__ = "food_items"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    restaurant_id = Column(BigInteger, ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False, index=True)
-    menu_id = Column(BigInteger, ForeignKey("menus.id", ondelete="CASCADE"), nullable=False, index=True)
+    restaurant_id = Column(
+        BigInteger,
+        ForeignKey("restaurants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    menu_id = Column(
+        BigInteger,
+        ForeignKey("menus.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     name = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
     base_price = Column(Numeric(12, 2), nullable=False)
@@ -256,8 +331,10 @@ class FoodItem(Base):
     is_active = Column(Boolean, nullable=False, default=True)
     prep_time_minutes = Column(Integer, nullable=False, default=15)
     options_schema = Column(JSONB, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="food_items")
@@ -273,13 +350,29 @@ class FoodItem(Base):
 # =============================================================================
 class Order(Base):
     """Bảng ORDERS: Đơn đặt hàng và quản lý máy trạng thái (Order Lifecycle State Machine)."""
+
     __tablename__ = "orders"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     order_code = Column(String(32), nullable=False, unique=True, index=True)
-    customer_id = Column(BigInteger, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
-    restaurant_id = Column(BigInteger, ForeignKey("restaurants.id", ondelete="RESTRICT"), nullable=False, index=True)
-    driver_id = Column(BigInteger, ForeignKey("drivers.id", ondelete="SET NULL"), nullable=True, index=True)
+    customer_id = Column(
+        BigInteger,
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    restaurant_id = Column(
+        BigInteger,
+        ForeignKey("restaurants.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    driver_id = Column(
+        BigInteger,
+        ForeignKey("drivers.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     status = Column(
         Enum(OrderStatus, name="order_status_enum", native_enum=True),
         nullable=False,
@@ -300,30 +393,56 @@ class Order(Base):
     delivery_fee = Column(Numeric(12, 2), nullable=False, default=Decimal("15000.00"))
     discount_amount = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     total_amount = Column(Numeric(12, 2), nullable=False)
-    restaurant_commission_rate = Column(Numeric(5, 4), nullable=False, default=Decimal("0.1500"))
-    driver_commission_rate = Column(Numeric(5, 4), nullable=False, default=Decimal("0.1000"))
+    restaurant_commission_rate = Column(
+        Numeric(5, 4), nullable=False, default=Decimal("0.1500")
+    )
+    driver_commission_rate = Column(
+        Numeric(5, 4), nullable=False, default=Decimal("0.1000")
+    )
     delivery_address = Column(String(350), nullable=False)
+    recipient_name = Column(String(150), nullable=True)
+    recipient_phone = Column(String(20), nullable=True)
+    dispatch_radius_km = Column(Numeric(6, 2), nullable=True)
+    dispatch_generation = Column(Integer, nullable=False, default=0)
+    driver_bonus = Column(Numeric(12, 2), nullable=False, default=Decimal("0"))
     delivery_latitude = Column(Numeric(10, 7), nullable=False)
     delivery_longitude = Column(Numeric(10, 7), nullable=False)
     customer_note = Column(Text, nullable=True)
+    voucher_code = Column(String(50), nullable=True)
     reject_or_cancel_reason = Column(String(255), nullable=True)
     confirmed_at = Column(DateTime(timezone=True), nullable=True)
     prepared_at = Column(DateTime(timezone=True), nullable=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
     # PostGIS Point (SRID 4326)
-    delivery_geom = Column(Geometry(geometry_type="POINT", srid=4326), nullable=True)
+    delivery_geom = Column(
+        Geometry(geometry_type="POINT", srid=4326),
+        Computed(
+            "ST_SetSRID(ST_MakePoint(delivery_longitude, delivery_latitude), 4326)",
+            persisted=True,
+        ),
+    )
 
     # Relationships
     customer = relationship("User", foreign_keys=[customer_id], back_populates="orders")
     restaurant = relationship("Restaurant", back_populates="orders")
     driver = relationship("Driver", back_populates="orders")
-    items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
-    delivery = relationship("Delivery", back_populates="order", uselist=False, cascade="all, delete-orphan")
-    payments = relationship("Payment", back_populates="order", cascade="all, delete-orphan")
+    items = relationship(
+        "OrderItem", back_populates="order", cascade="all, delete-orphan"
+    )
+    delivery = relationship(
+        "Delivery", back_populates="order", uselist=False, cascade="all, delete-orphan"
+    )
+    payments = relationship(
+        "Payment", back_populates="order", cascade="all, delete-orphan"
+    )
     wallet_transactions = relationship("WalletTransaction", back_populates="order")
 
     def __repr__(self) -> str:
@@ -332,11 +451,19 @@ class Order(Base):
 
 class OrderItem(Base):
     """Bảng ORDER_ITEMS: Chi tiết từng món ăn trong đơn hàng."""
+
     __tablename__ = "order_items"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    order_id = Column(BigInteger, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
-    food_item_id = Column(BigInteger, ForeignKey("food_items.id", ondelete="RESTRICT"), nullable=False)
+    order_id = Column(
+        BigInteger,
+        ForeignKey("orders.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    food_item_id = Column(
+        BigInteger, ForeignKey("food_items.id", ondelete="RESTRICT"), nullable=False
+    )
     item_name_snapshot = Column(String(200), nullable=False)
     unit_price = Column(Numeric(12, 2), nullable=False)
     options_selected = Column(JSONB, nullable=True)
@@ -344,7 +471,7 @@ class OrderItem(Base):
     quantity = Column(Integer, nullable=False, default=1)
     line_total = Column(Numeric(12, 2), nullable=False)
     item_note = Column(String(255), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     # Relationships
     order = relationship("Order", back_populates="items")
@@ -356,11 +483,22 @@ class OrderItem(Base):
 
 class Delivery(Base):
     """Bảng DELIVERIES: Thông tin phiên điều phối cuốc xe và quá trình giao hàng."""
+
     __tablename__ = "deliveries"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    order_id = Column(BigInteger, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, unique=True)
-    driver_id = Column(BigInteger, ForeignKey("drivers.id", ondelete="SET NULL"), nullable=True, index=True)
+    order_id = Column(
+        BigInteger,
+        ForeignKey("orders.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    driver_id = Column(
+        BigInteger,
+        ForeignKey("drivers.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     status = Column(
         Enum(DeliveryStatus, name="delivery_status_enum", native_enum=True),
         nullable=False,
@@ -370,13 +508,23 @@ class Delivery(Base):
     distance_km = Column(Numeric(6, 2), nullable=False, default=Decimal("1.50"))
     shipping_fee = Column(Numeric(12, 2), nullable=False)
     driver_net_earning = Column(Numeric(12, 2), nullable=False)
-    cod_collected_amount = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    cod_collected_amount = Column(
+        Numeric(12, 2), nullable=False, default=Decimal("0.00")
+    )
     proof_image_url = Column(String(500), nullable=True)
     assigned_at = Column(DateTime(timezone=True), nullable=True)
+    arrived_at_store_at = Column(DateTime(timezone=True), nullable=True)
+    settled_at = Column(DateTime(timezone=True), nullable=True)
+    cod_reserved_amount = Column(
+        Numeric(12, 2), nullable=False, default=Decimal("0.00")
+    )
+    cod_reserve_released_at = Column(DateTime(timezone=True), nullable=True)
     picked_up_at = Column(DateTime(timezone=True), nullable=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
     # Relationships
     order = relationship("Order", back_populates="delivery")
@@ -388,13 +536,24 @@ class Delivery(Base):
 
 class Payment(Base):
     """Bảng PAYMENTS: Giao dịch thanh toán điện tử (VNPay, MoMo, Ví) và COD."""
+
     __tablename__ = "payments"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    order_id = Column(BigInteger, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
-    payer_id = Column(BigInteger, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    order_id = Column(
+        BigInteger,
+        ForeignKey("orders.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    payer_id = Column(
+        BigInteger, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
     transaction_ref = Column(String(80), nullable=False, unique=True)
-    method = Column(Enum(PaymentMethod, name="payment_method_enum", native_enum=True), nullable=False)
+    method = Column(
+        Enum(PaymentMethod, name="payment_method_enum", native_enum=True),
+        nullable=False,
+    )
     status = Column(
         Enum(PaymentStatus, name="payment_status_enum", native_enum=True),
         nullable=False,
@@ -405,8 +564,10 @@ class Payment(Base):
     gateway_response_token = Column(String(255), nullable=True)
     paid_at = Column(DateTime(timezone=True), nullable=True)
     refunded_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
     # Relationships
     order = relationship("Order", back_populates="payments")
@@ -418,10 +579,16 @@ class Payment(Base):
 
 class Wallet(Base):
     """Bảng WALLETS: Quản lý số dư ví tài xế, nhà hàng và khách hàng."""
+
     __tablename__ = "wallets"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    user_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    user_id = Column(
+        BigInteger,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
     owner_type = Column(
         Enum(WalletOwner, name="wallet_owner_enum", native_enum=True),
         nullable=False,
@@ -429,15 +596,21 @@ class Wallet(Base):
     )
     balance = Column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
     locked_balance = Column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
-    min_required_balance = Column(Numeric(14, 2), nullable=False, default=Decimal("100000.00"))
+    min_required_balance = Column(
+        Numeric(14, 2), nullable=False, default=Decimal("100000.00")
+    )
     is_locked_for_dispatch = Column(Boolean, nullable=False, default=False)
     currency = Column(String(10), nullable=False, default="VND")
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
     # Relationships
     user = relationship("User", back_populates="wallet")
-    transactions = relationship("WalletTransaction", back_populates="wallet", cascade="all, delete-orphan")
+    transactions = relationship(
+        "WalletTransaction", back_populates="wallet", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"<Wallet id={self.id} user_id={self.user_id} owner='{self.owner_type.value}' balance={self.balance}>"
@@ -445,17 +618,29 @@ class Wallet(Base):
 
 class WalletTransaction(Base):
     """Bảng WALLET_TRANSACTIONS: Lịch sử biến động số dư ví (nạp, rút, thù lao, đối soát COD)."""
+
     __tablename__ = "wallet_transactions"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    wallet_id = Column(BigInteger, ForeignKey("wallets.id", ondelete="CASCADE"), nullable=False, index=True)
-    order_id = Column(BigInteger, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
-    tx_type = Column(Enum(WalletTxType, name="wallet_tx_type_enum", native_enum=True), nullable=False)
+    wallet_id = Column(
+        BigInteger,
+        ForeignKey("wallets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    order_id = Column(
+        BigInteger, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True
+    )
+    tx_type = Column(
+        Enum(WalletTxType, name="wallet_tx_type_enum", native_enum=True), nullable=False
+    )
     amount = Column(Numeric(14, 2), nullable=False)
     balance_before = Column(Numeric(14, 2), nullable=False)
     balance_after = Column(Numeric(14, 2), nullable=False)
     description = Column(String(300), nullable=False)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, index=True)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
 
     # Relationships
     wallet = relationship("Wallet", back_populates="transactions")

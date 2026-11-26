@@ -1,0 +1,551 @@
+{
+  "info": {
+    "name": "Multi-Restaurant Driver and Admin API 33-48",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run --operations migration. Use create_delivery_demo.py to obtain demo tokens/order. Set tokens, then status/GPS starts 30-second offer countdown. Complete COD and complete prepaid are alternatives. Cancel is an alternative to completion. GET fees before PUT fees. No actual login or online gateway is included."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "key": "driver_token",
+      "value": ""
+    },
+    {
+      "key": "admin_token",
+      "value": ""
+    },
+    {
+      "key": "customer_token",
+      "value": ""
+    },
+    {
+      "key": "order_id",
+      "value": ""
+    },
+    {
+      "key": "target_user_id",
+      "value": "3"
+    }
+  ],
+  "item": [
+    {
+      "name": "33 Online",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/driver/status",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"is_online\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "34 GPS and receive offers",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/driver/location",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"latitude\": 10.778921,\n  \"longitude\": 106.691405\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200 && pm.response.json().offers.length) pm.collectionVariables.set(\"order_id\", pm.response.json().offers[0].order_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "35 Accept offer (within 30 seconds)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/driver/orders/{{order_id}}/response",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"action\": \"ACCEPT\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "36 Current trip",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/driver/orders/current"
+      }
+    },
+    {
+      "name": "37a Arrive at store",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/driver/orders/{{order_id}}/step",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"step\": \"ARRIVED_AT_STORE\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "37b Pick up",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/driver/orders/{{order_id}}/step",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"step\": \"PICKED_UP\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "38a Complete COD",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/driver/orders/{{order_id}}/complete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"cod_collected\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "38b Complete prepaid with evidence (alternative to 38a)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/driver/orders/{{order_id}}/complete",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "proof",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "cod_collected",
+              "type": "text",
+              "value": "false"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "39 Earnings today",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/driver/earnings?page=1&page_size=20"
+      }
+    },
+    {
+      "name": "40 Users",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/admin/users?role=driver&page=1&page_size=20"
+      }
+    },
+    {
+      "name": "41 Approve or suspend user",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/admin/users/{{target_user_id}}/status",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"ACTIVE\",\n  \"reason\": \"Đã xác minh hồ sơ\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "42 Incidents",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/admin/orders/incidents?page=1&page_size=20"
+      }
+    },
+    {
+      "name": "43 Cancel active order (alternative to completing it)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/admin/orders/{{order_id}}/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Quán hoặc tài xế gặp sự cố\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "44 Audit log",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/admin/audit-logs?page=1&page_size=20"
+      }
+    },
+    {
+      "name": "45 Dispatch map",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/admin/dispatch/map?page=1&page_size=100"
+      }
+    },
+    {
+      "name": "46 Overview",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/admin/reports/overview"
+      }
+    },
+    {
+      "name": "47 Read fees before editing",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/admin/settings/fees"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  pm.collectionVariables.set(\"fee_version\", data.version);",
+              "  pm.collectionVariables.set(\"fee_base_fee\", data.base_fee);",
+              "  pm.collectionVariables.set(\"fee_base_distance_km\", data.base_distance_km);",
+              "  pm.collectionVariables.set(\"fee_per_km_fee\", data.per_km_fee);",
+              "  pm.collectionVariables.set(\"fee_night_surcharge\", data.night_surcharge);",
+              "  pm.collectionVariables.set(\"fee_night_start_hour\", data.night_start_hour);",
+              "  pm.collectionVariables.set(\"fee_night_end_hour\", data.night_end_hour);",
+              "  pm.collectionVariables.set(\"fee_restaurant_commission_rate\", data.restaurant_commission_rate);",
+              "  pm.collectionVariables.set(\"fee_driver_commission_rate\", data.driver_commission_rate);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "48 Update fees (edit values as needed, version must be current)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/admin/settings/fees",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{fee_version}},\n  \"base_fee\": {{fee_base_fee}},\n  \"base_distance_km\": {{fee_base_distance_km}},\n  \"per_km_fee\": {{fee_per_km_fee}},\n  \"night_surcharge\": {{fee_night_surcharge}},\n  \"night_start_hour\": {{fee_night_start_hour}},\n  \"night_end_hour\": {{fee_night_end_hour}},\n  \"restaurant_commission_rate\": {{fee_restaurant_commission_rate}},\n  \"driver_commission_rate\": {{fee_driver_commission_rate}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Extra: read private delivery photo",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{customer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/orders/{{order_id}}/delivery-proof"
+      }
+    }
+  ]
+}

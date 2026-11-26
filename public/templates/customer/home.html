@@ -1,12 +1,81 @@
-{% extends "layouts/customer_layout.html" %}
-{% block title %}Lá Bếp — Hôm nay ăn gì?{% endblock %}
+{% extends "layouts/customer_layout.html" %} {% block title %}Lá Bếp — Hôm nay
+ăn gì?{% endblock %} {% block body_class %}page-customer page-home{% endblock %}
 {% block content %}
-<main class="shell"><div class="intro"><div><div class="eyebrow">Từ căn bếp đến trái tim</div><h1>Hôm nay, <span>ăn gì nhỉ?</span></h1><div class="sub">Một bữa ăn ngon đang chờ bạn. Cùng khám phá nhé.</div></div><div class="delivery"><span style="font-size:22px;color:#146345">⌖</span><div>Giao đến <b>Thành phố Hồ Chí Minh ▾</b><span style="font-size:9px;color:#94a08e">Khu vực minh họa</span></div></div></div>
-<div class="content"><section id="menu"><div class="banner" id="offers"><span class="pill">BỮA NGON MỖI NGÀY</span><h2>Ăn ngon một chút.<br>Yêu đời nhiều hơn.</h2><p>Khám phá những món quen, từ các căn bếp bạn yêu.</p><div class="coupon"><small>ƯU ĐÃI MẪU</small>−20%<small>CHO BỮA ĐẦU TIÊN</small></div></div>
-<div class="search"><span style="font-size:23px;color:#779077">⌕</span><label class="sr-only" for="search">Tìm món ăn hoặc quán</label><input id="search" placeholder="Bạn đang thèm món gì? Tìm món ăn, tên quán..."><kbd>/</kbd></div><div id="categories" class="categories" aria-label="Danh mục món ăn"></div><div class="sectionhead"><div><h2>Món ngon dành cho bạn</h2><span id="resultCount"></span></div><label><span class="sr-only">Sắp xếp món ăn</span><select id="sort"><option value="popular">Được yêu thích ▾</option value="price">Giá thấp đến cao</option><option value="rating">Đánh giá cao nhất</option></select></label></div><div id="grid" class="grid"></div></section>
-<aside id="detail" class="detail" aria-label="Chi tiết món ăn"></aside></div></main>
-{% endblock %}
-{% block modals %}{% include "modals/customer/modal_dish_custom.html" %}{% endblock %}
-{% block scripts %}
-<script src="{{ url_for('static', path='js/customer-home.js') }}"></script>
+<main class="home-shell">
+  <section class="home-intro" aria-labelledby="homeTitle">
+    <div>
+      <div class="eyebrow">MỘT CHÚT NGON, MỘT NGÀY VUI</div>
+      <h1 id="homeTitle">Hôm nay, <span>ăn gì nhỉ?</span></h1>
+      <p>Chọn món bạn thích. Căn bếp quen sẽ lo phần còn lại.</p>
+    </div>
+    <div class="delivery-note">
+      <span aria-hidden="true">⌖</span>
+      <div>
+        <b>Giao đến tận nơi</b><small>Chọn địa chỉ khi thanh toán</small>
+      </div>
+    </div>
+  </section>
+  <div class="browse-workspace">
+    <section id="menu" class="browse-pane" aria-label="Khám phá món ăn">
+      <div class="browse-toolbar">
+        <div class="search">
+          <span aria-hidden="true">⌕</span
+          ><label class="sr-only" for="search">Tìm món ăn hoặc tên quán</label
+          ><input
+            id="search"
+            type="search"
+            placeholder="Bạn đang thèm món gì?"
+            autocomplete="off"
+          /><kbd aria-hidden="true">/</kbd>
+        </div>
+        <div id="categories" class="categories" aria-label="Lọc danh mục"></div>
+        <div class="featured-strip">
+          <span>Quán nổi bật</span>
+          <div id="featuredRestaurants" aria-label="Quán nổi bật"></div>
+        </div>
+        <div class="sectionhead">
+          <div>
+            <h2>Món ngon dành cho bạn</h2>
+            <span id="resultCount" aria-live="polite">Đang tìm món ngon…</span>
+          </div>
+          <label
+            ><span class="sr-only">Sắp xếp món ăn</span
+            ><select id="sort">
+              <option value="popular">Được yêu thích</option>
+              <option value="price">Giá thấp đến cao</option>
+              <option value="rating">Đánh giá cao nhất</option>
+            </select></label
+          >
+        </div>
+      </div>
+      <div
+        id="foodResults"
+        class="food-results"
+        tabindex="0"
+        aria-label="Danh sách món ăn, cuộn để xem thêm"
+      >
+        <div id="grid" aria-live="polite"></div>
+      </div>
+      <div
+        id="homePager"
+        class="browse-pagination"
+        aria-label="Phân trang món ăn"
+      ></div>
+    </section>
+    <aside
+      id="detail"
+      class="detail-pane"
+      aria-label="Thông tin món ăn và thực đơn quán"
+    >
+      <div class="detail-empty">
+        <span aria-hidden="true">♧</span>
+        <h2>Chọn một món ngon</h2>
+        <p>Thông tin món và thực đơn của quán sẽ xuất hiện ở đây.</p>
+      </div>
+    </aside>
+  </div>
+</main>
+<div id="detailBackdrop" class="detail-backdrop" hidden></div>
+{% endblock %} {% block scripts %}
+<script src="{{ asset_url('js/customer-home.js') }}"></script>
 {% endblock %}

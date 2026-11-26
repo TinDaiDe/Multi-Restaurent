@@ -24,7 +24,7 @@ INSERT INTO restaurants (
 VALUES (
     1, 2, 'Bếp Nhà — Cơm Ngon Mỗi Ngày', 'bep-nha-com-ngon-moi-ngay', '02838229911',
     '124 Nguyễn Thị Minh Khai, Phường Võ Thị Sáu, Quận 3, TP.HCM',
-    10.7789210, 106.6914050, 7.0, '07:00:00', '21:30:00', TRUE, TRUE,
+    10.7789210, 106.6914050, 15.0, '07:00:00', '21:30:00', TRUE, TRUE,
     15, 4.90, 128,
     '/static/images/bep-nha-avatar.jpg', '/static/images/bep-nha-banner.jpg'
 )
@@ -57,34 +57,34 @@ SELECT setval('menus_id_seq', (SELECT MAX(id) FROM menus));
 -- 5. Seed Food Items
 INSERT INTO food_items (
     id, restaurant_id, menu_id, name, description, base_price, discount_price,
-    is_available, is_active, prep_time_minutes, options_schema
+    image_url, is_available, is_active, prep_time_minutes, options_schema
 )
 VALUES
     (
         1, 1, 1, 'Cơm gà nướng mật ong',
         'Gà nướng phủ sốt mật ong thơm dịu, dùng cùng cơm nóng và xà lách tươi.',
-        59000.00, 52000.00, TRUE, TRUE, 15,
+        59000.00, 52000.00, '/static/images/dishes/com-ga-nuong.jpg', TRUE, TRUE, 15,
         '{"groups": [{"name": "Khẩu phần", "required": true, "options": [{"title": "Vừa", "price": 0}, {"title": "Lớn", "price": 15000}]}, {"name": "Topping thêm", "required": false, "options": [{"title": "Trứng ốp la", "price": 10000}, {"title": "Canh rong biển", "price": 8000}]}]}'::jsonb
     ),
     (
         2, 1, 1, 'Cơm cá hồi áp chảo sốt chanh',
         'Cá hồi tươi phi lê áp chảo bơ tỏi ăn kèm sốt kem chanh và rau củ.',
-        89000.00, NULL, TRUE, TRUE, 20,
+        89000.00, NULL, '/static/images/dishes/com-ca-hoi.jpg', TRUE, TRUE, 20,
         '{"groups": [{"name": "Loại cơm", "required": true, "options": [{"title": "Cơm trắng", "price": 0}, {"title": "Gạo lứt dinh dưỡng", "price": 5000}]}]}'::jsonb
     ),
     (
         3, 1, 1, 'Cơm bò lúc lắc tiêu xanh',
         'Thịt bò thăn mềm xào chín tới cùng ớt chuông, hành tây và tiêu hạt Phú Quốc.',
-        75000.00, NULL, FALSE, TRUE, 15,
+        75000.00, NULL, '/static/images/dishes/com-bo-luc-lac.jpg', FALSE, TRUE, 15,
         NULL
     ),
     (
         4, 1, 2, 'Trà đào cam sả',
         'Trà lài ủ lạnh kết hợp đào ngâm giòn ngọt, nước cam tươi và hương sả nồng nàn.',
-        35000.00, 30000.00, TRUE, TRUE, 5,
+        35000.00, 30000.00, '/static/images/dishes/nuoc-sam-bi-dao.jpg', TRUE, TRUE, 5,
         '{"groups": [{"name": "Mức đá", "required": true, "options": [{"title": "100% đá", "price": 0}, {"title": "50% đá", "price": 0}, {"title": "Không đá", "price": 0}]}, {"name": "Mức đường", "required": true, "options": [{"title": "100% đường", "price": 0}, {"title": "70% đường", "price": 0}, {"title": "30% đường", "price": 0}]}]}'::jsonb
     )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET image_url = COALESCE(NULLIF(food_items.image_url, ''), EXCLUDED.image_url);
 
 SELECT setval('food_items_id_seq', (SELECT MAX(id) FROM food_items));
 

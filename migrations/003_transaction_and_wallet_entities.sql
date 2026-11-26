@@ -237,14 +237,14 @@ VALUES
         CURRENT_TIMESTAMP - INTERVAL '80 minutes', CURRENT_TIMESTAMP - INTERVAL '55 minutes'
     ),
     (
-        2, 'ORD-2026-086', 4, 1, 1, 'READY_FOR_PICKUP',
+        2, 'ORD-2026-086', 4, 1, NULL, 'READY_FOR_PICKUP',
         'VNPAY', 'PAID', 119000.00, 15000.00, 0.00, 134000.00,
         '45 Lê Thánh Tôn, Phường Bến Nghé, Quận 1, TP.HCM', 10.7778000, 106.7012000,
         'Đóng gói kỹ nước sốt', CURRENT_TIMESTAMP - INTERVAL '25 minutes',
         CURRENT_TIMESTAMP - INTERVAL '5 minutes', NULL
     ),
     (
-        3, 'ORD-2026-087', 4, 1, 1, 'PREPARING',
+        3, 'ORD-2026-087', 4, 1, NULL, 'PREPARING',
         'VNPAY', 'PAID', 156000.00, 15000.00, 0.00, 171000.00,
         '210 Pasteur, Phường Võ Thị Sáu, Quận 3, TP.HCM', 10.7815000, 106.6902000,
         NULL, CURRENT_TIMESTAMP - INTERVAL '10 minutes', NULL, NULL
@@ -282,10 +282,17 @@ SELECT setval('order_items_id_seq', COALESCE((SELECT MAX(id) FROM order_items), 
 INSERT INTO deliveries (id, order_id, driver_id, status, distance_km, shipping_fee, driver_net_earning, cod_collected_amount, assigned_at, picked_up_at, delivered_at)
 VALUES
     (1, 1, 1, 'DELIVERED', 5.40, 16000.00, 14400.00, 150000.00, CURRENT_TIMESTAMP - INTERVAL '90 minutes', CURRENT_TIMESTAMP - INTERVAL '78 minutes', CURRENT_TIMESTAMP - INTERVAL '55 minutes'),
-    (2, 2, 1, 'ASSIGNED', 1.20, 15000.00, 13500.00, 0.00, CURRENT_TIMESTAMP - INTERVAL '18 minutes', NULL, NULL)
+    (2, 2, NULL, 'BROADCASTING', 1.20, 15000.00, 13500.00, 0.00, NULL, NULL, NULL)
 ON CONFLICT (order_id) DO NOTHING;
 
 SELECT setval('deliveries_id_seq', COALESCE((SELECT MAX(id) FROM deliveries), 1));
+-- Fresh demo: preparing orders are available for explicit driver acceptance.
+-- Existing orphan assignments are repaired narrowly by migration 014.
+INSERT INTO deliveries(order_id,driver_id,status,distance_km,shipping_fee,driver_net_earning)
+SELECT o.id,NULL,'BROADCASTING',0.80,o.delivery_fee,
+       ROUND(o.delivery_fee*(1-o.driver_commission_rate),2)
+FROM orders o WHERE o.order_code='ORD-2026-087' AND o.driver_id IS NULL AND o.status='PREPARING'
+ON CONFLICT(order_id) DO NOTHING;
 
 INSERT INTO payments (id, order_id, payer_id, transaction_ref, method, status, amount, gateway_response_token, paid_at)
 VALUES

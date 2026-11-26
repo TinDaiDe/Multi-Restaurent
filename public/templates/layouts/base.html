@@ -1,16 +1,30 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{% block title %}Lá Bếp{% endblock %}</title>
-    <meta name="description" content="Khám phá món ngon cùng Lá Bếp">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="{{ url_for('static', path='css/customer.css') }}">
+    <meta name="description" content="Khám phá món ngon cùng Lá Bếp" />
+    <link rel="stylesheet" href="{{ asset_url('css/tailwind.css') }}" />
+    <link rel="stylesheet" href="{{ asset_url('vendor/leaflet/leaflet.css') }}" />
+    <link
+      rel="stylesheet"
+      href="{{ asset_url('css/customer.css') }}"
+    />
+    <script src="{{ asset_url('vendor/leaflet/leaflet.js') }}"></script>
+    <script src="{{ asset_url('js/gps-map-utils.js') }}"></script>
     {% block extra_css %}{% endblock %}
-</head>
-<body>
-    {% block body %}{% endblock %}
+    <link rel="stylesheet" href="{{ asset_url('css/integration.css') }}" />
+    <link rel="stylesheet" href="{{ asset_url('css/frontend.css') }}" />
+    <script src="{{ asset_url('js/api-client.js') }}"></script>
+    <script src="{{ asset_url('js/frontend-ui.js') }}"></script>
+    <script src="{{ asset_url('js/location-tools.js') }}"></script>
+  </head>
+  <body data-app-release="{{ app_release }}" class="{% block body_class %}{% endblock %}">
+    {% block body %}{% endblock %} {% include "modals/auth/modal_login.html" %}
+    {% include "modals/auth/modal_register.html" %}
+    <script src="{{ asset_url('js/auth-portal.js') }}"></script>
+    <span class="app-release" data-release-badge>Bản {{ app_release }}</span>
     {% block scripts %}{% endblock %}
-</body>
+  </body>
 </html>

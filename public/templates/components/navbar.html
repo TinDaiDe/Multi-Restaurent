@@ -1,15 +1,30 @@
-<header>
-    <nav>
-        <a class="logo" href="/">❧ lá<span>bếp</span><span style="font-size:14px">.</span></a>
-        <div class="slogan">Một chút ngon, một ngày vui.</div>
-        <div class="navlinks">
-            <a href="/#menu">Khám phá</a>
-            <a href="/restaurant/1">Thực đơn quán</a>
-            <a href="/tracking/ORD-2026">Theo dõi đơn</a>
-            <a href="/order-history">Lịch sử đơn</a>
-            <button id="cartOpen">Giỏ hàng <span id="cartCount">0</span></button>
-            <button type="button" onclick="document.getElementById('modal_login')?.showModal()">Đăng nhập</button>
-            <a href="/profile" class="avatar" title="Hồ sơ Khách hàng" style="text-decoration:none">K</a>
-        </div>
-    </nav>
+<header class="customer-header">
+  <nav aria-label="Điều hướng khách hàng">
+    <a class="logo" href="/" aria-label="Lá Bếp, trang chủ"
+      ><svg class="brand-leaf" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 4C11.5 4 5.5 9.2 5.5 16.5c0 1.4.3 2.5.3 2.5s1.1.3 2.5.3C15.6 19.3 20 13.3 20 4Z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M5 20c3.2-3.5 7.1-6.8 11.5-9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>lá<span>bếp</span><span class="brand-dot">.</span></span></a
+    >
+    <div class="slogan">Từ căn bếp đến trái tim.</div>
+    <div class="navlinks">
+      <a href="/" data-nav-link>Khám phá</a>
+      <a href="/order-history" data-nav-link>Đơn hàng</a>
+      <button
+        type="button"
+        id="cartOpen"
+        aria-label="Mở giỏ hàng"
+        aria-controls="cartModal"
+      >
+        Giỏ hàng <span id="cartCount">0</span>
+      </button>
+      <button type="button" data-auth-trigger data-auth-label>Đăng nhập</button>
+      <button type="button" data-auth-logout class="hidden" hidden>Đăng xuất</button>
+      <a
+        href="/profile"
+        class="avatar hidden"
+        title="Hồ sơ cá nhân"
+        aria-label="Hồ sơ cá nhân"
+        data-user-avatar
+        hidden
+      ></a>
+    </div>
+  </nav>
 </header>

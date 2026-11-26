@@ -1,10 +1,7 @@
-from pathlib import Path
 from fastapi import APIRouter, Request
-from fastapi.templating import Jinja2Templates
+from app.templates import templates
 
 router = APIRouter()
-TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "public" / "templates"
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
 @router.get("/admin/dashboard")
