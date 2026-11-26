@@ -6,10 +6,25 @@ from pydantic import Field, StringConstraints, model_validator
 
 from app.schemas.customer import Payload, Latitude, Longitude
 
-Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=255)]
-Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2, allow_inf_nan=False)]
-PositiveMoney = Annotated[Decimal, Field(gt=0, le=Decimal("50000000"), max_digits=12, decimal_places=2, allow_inf_nan=False)]
-Rate = Annotated[Decimal, Field(ge=0, le=1, max_digits=5, decimal_places=4, allow_inf_nan=False)]
+Reason = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=3, max_length=255)
+]
+Money = Annotated[
+    Decimal, Field(ge=0, max_digits=12, decimal_places=2, allow_inf_nan=False)
+]
+PositiveMoney = Annotated[
+    Decimal,
+    Field(
+        gt=0,
+        le=Decimal("50000000"),
+        max_digits=12,
+        decimal_places=2,
+        allow_inf_nan=False,
+    ),
+]
+Rate = Annotated[
+    Decimal, Field(ge=0, le=1, max_digits=5, decimal_places=4, allow_inf_nan=False)
+]
 
 
 class DriverStatusPayload(Payload):
@@ -45,10 +60,30 @@ class CancelOrderPayload(Payload):
     reason: Reason
 
 
+class UserRolePayload(Payload):
+    role: Literal["CUSTOMER", "RESTAURANT_MANAGER", "DRIVER"]
+    reason: Reason
+
+
+class AssignDriverPayload(Payload):
+    driver_id: int = Field(gt=0)
+    reason: Reason
+
+
+class RedispatchPayload(Payload):
+    radius_km: Decimal = Field(gt=0, le=20, decimal_places=2, allow_inf_nan=False)
+    bonus: Decimal = Field(
+        default=Decimal("0"), ge=0, le=5000000, decimal_places=2, allow_inf_nan=False
+    )
+    reason: Reason
+
+
 class FeeSettingsPayload(Payload):
     version: int = Field(ge=1, strict=True)
     base_fee: Money
-    base_distance_km: Decimal = Field(gt=0, le=100, decimal_places=2, allow_inf_nan=False)
+    base_distance_km: Decimal = Field(
+        gt=0, le=100, decimal_places=2, allow_inf_nan=False
+    )
     per_km_fee: Money
     night_surcharge: Money
     night_start_hour: int = Field(ge=0, le=23, strict=True)
@@ -66,11 +101,15 @@ class FeeSettingsPayload(Payload):
 class CreateOrderReviewPayload(Payload):
     restaurant_rating: int = Field(ge=1, le=5)
     driver_rating: int | None = Field(default=None, ge=1, le=5)
-    comment: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    comment: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None
+    ) = None
 
 
 class VoucherCreatePayload(Payload):
-    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=50)]
+    code: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=50)
+    ]
     discount_type: Literal["FIXED", "PERCENT"]
     amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2, allow_inf_nan=False)
     min_subtotal: Money = Decimal("0.00")
@@ -91,7 +130,9 @@ class VoucherCreatePayload(Payload):
 
 class VoucherUpdatePayload(Payload):
     is_active: bool | None = None
-    amount: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2, allow_inf_nan=False)
+    amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2, allow_inf_nan=False
+    )
     min_subtotal: Money | None = None
     max_discount: Money | None = None
     usage_limit: int | None = Field(default=None, ge=1)

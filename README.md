@@ -1,137 +1,88 @@
-# Multi-Restaurant — API khách hàng, tài xế và quản trị viên
+**Bản hiện tại: 2026.11.26-r3** — Khởi động bằng `python run_app.py`; xem [hướng dẫn đúng phiên bản và tài khoản quán](docs/HUONG_DAN_R3.md).
 
-FastAPI + Jinja2 + SQLAlchemy, PostgreSQL/PostGIS. Cần Python 3.10+ và Docker Desktop.
+# Multi-Restaurant — Frontend và API
 
-## Chạy nhanh bằng Docker Full-Stack (khớp Mục 6.1.3)
+FastAPI + Jinja2 + SQLAlchemy + PostgreSQL/PostGIS. Bản rà soát 26/11/2026 có **77 thao tác HTTP API, 4 WebSocket, 20 trang HTML và 23 bảng ứng dụng**.
 
-```bash
-docker compose up --build -d
-```
+- [Nút thao tác → API, dữ liệu và điều kiện](docs/API_UI_ACTIONS.md) — gồm cả nút cục bộ và 3 API chưa có nút riêng.
+- [Danh sách route CSV](docs/API_ROUTES.csv) · [Bảng thao tác CSV](docs/API_UI_Coverage.csv) · [OpenAPI](docs/openapi.json).
+- [Các sửa đổi theo nhóm A/B/C](docs/API_AUDIT_VI.md) · [Kiểm thử](docs/TEST_RESULTS.md) · [Đồng bộ báo cáo](docs/CHECKLIST_DONG_BO_BAO_CAO.md).
+- [Bản đồ, chọn địa chỉ, tải ảnh và popup nhà hàng 7/3](docs/MAPS_AND_IMAGES.md) · [Bố cục frontend](docs/FRONTEND_RELEASE.md).
 
-App FastAPI tự động đợi `postgres-gis` healthy, chạy toàn bộ migration (`001`–`010` via `scripts/docker_entrypoint.py`) và phục vụ tại `http://127.0.0.1:8000` (Swagger: `http://127.0.0.1:8000/docs`). Đặt `AUTO_SEED=true` nếu muốn tự nạp bộ seed đầy đủ 50+ món khi khởi chạy.
+## Nâng cấp từ ZIP fixed trước (đã có migration 011)
 
-## Chạy nhanh (Local Python + PostgreSQL Container)
-
-1. Cài dependency:
-
-   ```bash
-   python -m venv .venv
-   # Windows PowerShell
-   .venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   ```
-
-2. Sao chép `.env.example` thành `.env`. Cấu hình database đã khớp với `docker-compose.yml` (`restaurent_db`). Tạo giá trị ngẫu nhiên riêng cho `AUTH_SECRET` (tối thiểu 32 ký tự):
-
-   ```bash
-   python -c "import secrets; print(secrets.token_urlsafe(48))"
-   ```
-
-3. Khởi động database:
-
-   ```bash
-   docker compose up -d
-   ```
-
-   Chờ database sẵn sàng. Nếu đây là database mới:
-
-   ```bash
-   python migrations/run_migration.py --up
-   ```
-
-   Nếu đã có database từ bản trước (001–003), chỉ nâng cấp, không nạp lại dữ liệu mẫu:
-
-   ```bash
-   python migrations/run_migration.py --customer
-   python migrations/run_migration.py --operations
-   ```
-
-   Tùy chọn nạp dữ liệu mẫu cơ bản hoặc dữ liệu mẫu đầy đủ (STT 21: 10 Khách hàng, 3 Nhà hàng, 5 Tài xế, 50 Món ăn):
-
-   ```bash
-   python migrations/run_migration.py --seed       # Dữ liệu cơ bản + voucher demo
-   python migrations/run_migration.py --seed-full  # Nạp đầy đủ 10 khách, 3 quán, 5 tài xế, 50 món
-   python scripts/seed_full_data.py                # Hoặc chạy seeder trực tiếp và in thống kê
-   ```
-
-   Nếu đã dùng bản API khách hàng trước đó (đã có 004), chạy `python migrations/run_migration.py --operations` để nâng cấp 006 và 007.
-
-4. Chạy app:
-
-   ```bash
-   uvicorn mainsever:app --reload
-   ```
-
-   Trang chủ: http://127.0.0.1:8000 — Swagger: http://127.0.0.1:8000/docs
-
-5. Cấp token thử nghiệm ở terminal riêng, từ thư mục gốc:
-
-   ```bash
-   python scripts/issue_api_token.py 4  # Khách hàng
-   python scripts/issue_api_token.py 3  # Tài xế
-   python scripts/issue_api_token.py 1  # Admin
-   ```
-
-   Trong Swagger, bấm **Authorize** rồi nhập token. API danh mục khách hàng công khai; API còn lại kiểm tra token và vai trò tương ứng trong DB. Script cấp token chỉ dành cho máy chủ/người phát triển, không phải endpoint đăng nhập và không đưa `AUTH_SECRET` xuống trình duyệt.
-
-## Tài liệu và request mẫu
-
-- [Hướng dẫn API tài xế/admin 33–48](docs/DRIVER_ADMIN_API.md).
-- [Postman tài xế/admin](docs/driver-admin-api.postman_collection.json).
-- [Hướng dẫn 16 API khách hàng](docs/CUSTOMER_API.md): body, response, lỗi, tùy chọn món, tọa độ, WebSocket.
-- [Kết quả kiểm tra code và giới hạn tích hợp](docs/CODE_REVIEW.md).
-- [Postman Collection](docs/customer-api.postman_collection.json): import và điền biến `token`.
-- `Routers/AuthAPI.py` & `app/schemas/auth.py`: 5 API Xác thực & Upload dùng chung (STT 17–21: `register`, `login` có khóa tạm sau `MAX_LOGIN_ATTEMPTS=5`, `logout`, `refresh`, `common/upload`) + phục vụ tệp upload.
-- `Routers/WalletAPI.py`: Ví nội bộ (`GET /api/v1/wallet/me`, `POST /api/v1/wallet/topup`, `POST /api/v1/wallet/withdraw`) & cấp Sandbox Payment Token (`POST /api/v1/payments/sandbox/token`).
-- `Routers/CustomerAPI.py`: 15 HTTP endpoints + WebSocket (`/ws/orders/{order_id}/tracking`) + đánh giá sau giao hàng (`POST /orders/{id}/review`, `GET /restaurants/{id}/reviews`) & `GET /vouchers`.
-- `Routers/Restaurant.py`, `app/services/merchant.py`, `app/schemas/merchant.py`: 11 API Nhà hàng (STT 22–32) kết nối PostgreSQL/PostGIS + WebSocket `/ws/restaurant/orders` + tự phát điều phối tài xế khi xác nhận/sẵn sàng món.
-- `Routers/DriverAPI.py`, `Routers/AdminAPI.py`: 16 API Tài xế & Admin (STT 33–48), cấu hình điều phối/GPS `GET /dispatch-config`, lộ trình `GET /orders/{id}/route-history`, WebSocket `/ws/driver/live` & `/ws/admin/dispatch-map`, quản lý Voucher (`/admin/vouchers`), tự hủy đơn chờ quá `300s` (`POST /admin/orders/auto-expire-pending`) và đọc ảnh giao hàng có quyền.
-- `app/services/driver.py`, `admin.py`, `finance.py`, `fees.py`, `merchant.py`: điều phối, quyết toán, hoàn ví, can thiệp, biểu phí.
-- `app/services/customer.py`: tính giá, voucher, tạo đơn (COD, WALLET, VNPAY/MOMO với `payment_token`), dữ liệu theo dõi.
-- `app/schemas/customer.py`: kiểm tra dữ liệu đầu vào.
-- `app/services/auth.py`: băm mật khẩu PBKDF2-HMAC-SHA256 / bcrypt seed, cấp và thu hồi bearer/refresh token (`revoked_tokens`).
-- `app/model/customer.py`, `app/model/operations.py`, `migrations/004_customer_api.sql`, `migrations/007_auth_and_merchant_api.sql`, `migrations/008_seed_full_sample_data.sql`.
-- `public/static/js/`: `customer-layout.js`, `customer-home.js`, `restaurant-portal.js`, `driver-portal.js`, `admin-portal.js` kết nối giao diện 4 phân hệ với REST/WebSocket API.
-- `scripts/load_test.py`: Benchmark chịu tải 500 kết nối WebSocket đồng thời & 500 HTTP requests (`python scripts/load_test.py --ws 500 --http 500`).
-
-Tất cả 48 API theo bảng phân công đã liên thông qua PostgreSQL/PostGIS dùng chung: đăng ký/đăng nhập, quản lý thực đơn quán, khách đặt đơn, quán nhận/nấu xong/từ chối hoàn ví, tài xế GPS/nhận cuốc/giao hàng, và admin giám sát/can thiệp/biểu phí/báo cáo.
-
-Để thử luồng tài xế ngay sau khi seed, chạy:
+Giữ `.env`, database và thư mục ảnh đã có; dùng mã nguồn mới. Cài dependency vào đúng môi trường Python:
 
 ```bash
-python scripts/create_delivery_demo.py
+pip install -r requirements.txt
+python migrations/run_migration.py --audit
+python migrations/run_migration.py --status
+uvicorn mainsever:app --reload
 ```
 
-Helper tạo tài xế mới và cuốc COD đã sẵn sàng, in token/ID để nhập Postman. Bật online, gửi GPS rồi nhận offer trong 30 giây. Không xóa giỏ hay sửa đơn đang có. Dùng `--prepaid` nếu muốn thử upload ảnh với dữ liệu mô phỏng đơn đã trả trước. Đọc hướng dẫn 33–48 để biết quy tắc tiền COD và demo.
+`--audit` chạy migration **012_dispatch_generations.sql** và **013_maps_and_delivery_demo.sql**, có thể chạy lại, không nạp dữ liệu mẫu và không xóa dữ liệu. Migration thêm thế hệ điều phối/index ở 012; 013 chỉnh mặc định vùng giao và nâng một lần quán mẫu lên 15 km, giữ cấu hình quán đã tùy chỉnh; tổng số bảng vẫn là 23. Nếu database cũ chưa có 011, chạy `--customer` (khi thiếu 004), sau đó `--operations` để nâng cấp tới 013.
+
+## Cài mới trên Windows / Python
+
+Cần Python 3.10+ và PostgreSQL có PostGIS. `tzdata` đã nằm trong requirements để Windows đọc được `Asia/Ho_Chi_Minh`.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Điền chuỗi vừa tạo vào `AUTH_SECRET` và cấu hình `DATABASE_URL` của bạn trong `.env`. Có thể bật riêng database bằng `docker compose up -d postgres-gis`, sau đó:
+
+```bash
+python migrations/run_migration.py --up
+# Tùy chọn, chỉ dành cho database demo:
+python migrations/run_migration.py --seed-full
+uvicorn mainsever:app --reload
+```
+
+Trang chủ: http://127.0.0.1:8000 — Swagger: http://127.0.0.1:8000/docs.
+
+## Docker
+
+Cấu hình `.env`, rồi chạy `docker compose up --build -d`. App tự đợi database và chạy migration tới 013. `AUTO_SEED=false` mặc định; dùng `true` cho database demo nếu cần dữ liệu đầy đủ. Các script migration có mã thoát khác 0 khi thất bại.
+
+## Xác thực và thanh toán
+
+- Đăng nhập bằng **email hoặc SĐT**. `username` trong body login là tên trường giao tiếp; tên hiển thị không còn được dùng làm định danh đăng nhập.
+- Khách đăng ký được cấp token. Nhà hàng/tài xế chờ admin duyệt; phản hồi `approval_required=true` và token `null`. Sau duyệt phải đăng nhập để lấy token.
+- Token theo Bearer cho HTTP; WebSocket nhận `{"token":"..."}` trong frame đầu. API kiểm tra vai trò và quyền sở hữu.
+- COD và thanh toán ví nội bộ dùng số dư server. `WALLET` không cần và không tạo payment intent.
+- `ENABLE_SANDBOX_WALLET=true` bật nạp/rút thử. `ENABLE_SANDBOX_PAYMENTS=true` bật biên nhận thử cho **VNPAY/MOMO**. Mặc định cả hai tắt; khi chưa bật trả 501. Đây không phải tích hợp chuyển tiền/cổng thanh toán thật.
+
+## Tác vụ tự động
+
+Chọn một cách chạy:
+
+1. Trong app: đặt `ENABLE_BACKGROUND_MAINTENANCE=true`, `MAINTENANCE_INTERVAL_SECONDS=30` rồi khởi động lại. Docker đã truyền các biến này vào app.
+2. Worker riêng: `python scripts/run_maintenance.py --interval 30`.
+3. Chạy một lượt: `python scripts/run_maintenance.py --once`.
+
+Worker hủy đơn còn `PENDING_CONFIRMATION` quá ngưỡng `RESTAURANT_ACCEPT_TIMEOUT_SEC` (mặc định 300 giây) và xóa payment intent hết hạn **chưa dùng**. Trạng thái được kiểm tra lại dưới khóa; không hủy đơn đã được quán nhận sau lượt quét ban đầu. Audit dùng `MAINTENANCE_ACTOR_ID` nếu cấu hình, nếu không chọn admin đang hoạt động đầu tiên; không có admin hợp lệ thì bỏ qua hủy đơn và ghi cảnh báo. Giữ nguyên biên nhận đã dùng để đối soát. PostgreSQL advisory lock ngăn nhiều worker cùng xử lý một chu kỳ.
+
+## Phát triển frontend
+
+CSS Tailwind và Leaflet được kèm sẵn; chạy Python không cần Node. Nếu sửa template/utility class: `npm ci` rồi `npm run build`. Desktop chỉ danh sách món cuộn; khung chi tiết cố định và có nút Chi tiết nhà hàng mở popup thực đơn 7/3. Điện thoại/tablet có chuyển giữa thực đơn và chi tiết món trong popup.
+
+Các class controller nằm trong `public/static/js/`: `CustomerHome`, `CustomerPortal`, `DishPicker`, `MerchantPortal`, `DriverPortal`, `AdminPortal`, `ApiClient`, `FrontendUI` và `DishOptionsEditor`. Các modal nghiệp vụ được controller tạo và gọi API; 6 modal prototype không còn được include đã được bỏ.
 
 ## Kiểm thử
 
 ```bash
-pip install -r requirements-dev.txt
+pip install pytest httpx playwright
+# Chỉ trỏ vào database thử PostgreSQL/PostGIS; không dùng database thật.
+# Windows PowerShell:
+# $env:TEST_DATABASE_URL = 'postgresql+psycopg2://.../database_thu'
+pytest -q
 ```
 
-Tạo một database PostgreSQL/PostGIS dành riêng cho kiểm thử, bật `CREATE EXTENSION IF NOT EXISTS postgis;` bằng tài khoản chủ database. Ví dụ Windows PowerShell:
+Không có `TEST_DATABASE_URL`, các test cần PostgreSQL sẽ skip; các test độc lập vẫn chạy. Fixture tự bật sandbox cho đúng ca test; không cần sửa mặc định production. Xem [TEST_RESULTS.md](docs/TEST_RESULTS.md) để chạy kiểm thử trình duyệt trên database demo cách ly.
 
-```powershell
-$env:TEST_DATABASE_URL="postgresql+psycopg2://dev_user:dev_password@localhost:5432/restaurent_test"
-python -m pytest -q
-```
-
-Linux/macOS:
-
-```bash
-TEST_DATABASE_URL=postgresql+psycopg2://dev_user:dev_password@localhost:5432/restaurent_test python -m pytest -q
-```
-
-Test tạo schema ngẫu nhiên và xóa schema đó sau khi chạy; không xóa bảng trong `public`. Không có `TEST_DATABASE_URL` thì các test tích hợp được đánh dấu skip. PostgreSQL/PostGIS là bắt buộc; SQLite không hỗ trợ các kiểu dữ liệu của dự án.
-
-## Lưu ảnh giao hàng
-
-Ảnh upload lưu riêng tại `Resource/delivery_proofs` (hoặc biến `DELIVERY_PROOF_DIR`), được đọc qua endpoint có xác thực, không đặt trong public/static. Cần giữ thư mục này cùng DB khi triển khai/sao lưu. ZIP không kèm file ảnh upload hay token thật.
-
-## Phân công ban đầu
-
-- Thống kê số trang web.
-- Vẽ ERD.
-- Vẽ class diagram.
-- Vẽ giao diện.
+Log máy thử, screenshot, dependency `node_modules`/`.venv`, dữ liệu database và `.env` thật không nằm trong gói mã nguồn. Lệnh `--down` là rollback xóa dữ liệu, không dùng để nâng cấp.

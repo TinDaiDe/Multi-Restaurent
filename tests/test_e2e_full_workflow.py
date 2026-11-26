@@ -1,4 +1,5 @@
 """End-to-End (E2E) Workflow, UI Portals, Full Seeder & 500-Connection Load Tests (STT 21, 27–38, 41, 42)."""
+
 from math import asin, cos, radians, sin, sqrt
 import re
 
@@ -11,8 +12,26 @@ from sqlalchemy.pool import StaticPool
 
 from app.model.customer import CartItem, Voucher  # noqa: F401
 from app.model.database import Base, get_db
-from app.model.entities import Driver, FoodItem, Order, OrderStatus, Restaurant, User, UserRole
-from app.model.operations import AuditLog, DriverLocationLog, DriverOffer, FeeSettings, LoginAttempt, OrderReview, RevokedToken, SystemConfig, UploadedFile  # noqa: F401
+from app.model.entities import (
+    Driver,
+    FoodItem,
+    Order,
+    OrderStatus,
+    Restaurant,
+    User,
+    UserRole,
+)
+from app.model.operations import (
+    AuditLog,
+    DriverLocationLog,
+    DriverOffer,
+    FeeSettings,
+    LoginAttempt,
+    OrderReview,
+    RevokedToken,
+    SystemConfig,
+    UploadedFile,
+)  # noqa: F401
 from mainsever import app
 from scripts.load_test import run_load_benchmark
 from scripts.seed_full_data import seed_full_database
@@ -63,7 +82,10 @@ def test_all_ui_pages_render_and_include_interactive_modules():
         ("/restaurant/store-info", ["restaurant-portal.js"]),
         ("/restaurant/revenue", ["restaurant-portal.js"]),
         # Driver App (STT 35–38)
-        ("/driver/order-board", ["driver-portal.js", "driverBottomNav", "driverOnlineToggle"]),
+        (
+            "/driver/order-board",
+            ["driver-portal.js", "driverBottomNav", "driverOnlineToggle"],
+        ),
         ("/driver/delivery-active", ["driver-portal.js", "driverBottomNav"]),
         ("/driver/earnings", ["driver-portal.js", "driverBottomNav"]),
         # Admin App
@@ -84,6 +106,7 @@ def test_all_ui_pages_render_and_include_interactive_modules():
 
 def test_full_seeder_meets_stt21_counts(tmp_path):
     """Kiểm tra Seeder STT 21 nạp đủ >= 10 Khách hàng, >= 3 Nhà hàng, >= 5 Tài xế, >= 50 Món ăn."""
+
     @compiles(JSONB, "sqlite")
     def _compile_jsonb_sqlite(_element, _compiler, **_kw):
         return "JSON"
@@ -93,7 +116,11 @@ def test_full_seeder_meets_stt21_counts(tmp_path):
         return "INTEGER"
 
     saved_cols = []
-    for model_cls, col_name in ((Restaurant, "geom"), (Driver, "geom"), (Order, "delivery_geom")):
+    for model_cls, col_name in (
+        (Restaurant, "geom"),
+        (Driver, "geom"),
+        (Order, "delivery_geom"),
+    ):
         col = model_cls.__table__.c[col_name]
         saved_cols.append((col, col.type, col.computed))
         col.type = String()
@@ -102,24 +129,41 @@ def test_full_seeder_meets_stt21_counts(tmp_path):
     saved_nullable = []
     for table in Base.metadata.tables.values():
         for col in table.columns:
-            if col.name in {"delivery_addresses", "created_at", "updated_at", "currency"} and not col.nullable:
+            if (
+                col.name
+                in {"delivery_addresses", "created_at", "updated_at", "currency"}
+                and not col.nullable
+            ):
                 saved_nullable.append((col, col.nullable))
                 col.nullable = True
 
-    sqlite_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    sqlite_engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
     try:
         Base.metadata.create_all(bind=sqlite_engine)
         with sqlite_engine.begin() as conn:
             from pathlib import Path
 
             for fname in ("002_seed_sample_data.sql", "008_seed_full_sample_data.sql"):
-                raw_sql = (Path(__file__).resolve().parents[1] / "migrations" / fname).read_text(encoding="utf-8")
+                raw_sql = (
+                    Path(__file__).resolve().parents[1] / "migrations" / fname
+                ).read_text(encoding="utf-8")
                 no_comments = "\n".join(
-                    ln for ln in raw_sql.splitlines() if not ln.lstrip().startswith("--")
+                    ln
+                    for ln in raw_sql.splitlines()
+                    if not ln.lstrip().startswith("--")
                 )
                 no_comments = re.sub(r"::jsonb", "", no_comments)
-                no_comments = re.sub(r"ON CONFLICT\s*\([^)]+\)\s*DO NOTHING", "", no_comments, flags=re.IGNORECASE)
-                no_comments = re.sub(r"SELECT\s+setval\([^;]+;", "", no_comments, flags=re.IGNORECASE)
+                no_comments = re.sub(
+                    r"ON CONFLICT\s*\([^)]+\)\s*DO NOTHING",
+                    "",
+                    no_comments,
+                    flags=re.IGNORECASE,
+                )
+                no_comments = re.sub(
+                    r"SELECT\s+setval\([^;]+;", "", no_comments, flags=re.IGNORECASE
+                )
                 for stmt in no_comments.split(";"):
                     clean = stmt.strip()
                     if clean:
@@ -144,6 +188,7 @@ def test_full_seeder_meets_stt21_counts(tmp_path):
 
 def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
     """Kịch bản E2E toàn trình 4 tác nhân: Customer -> Restaurant (WS) -> Driver -> Admin."""
+
     @compiles(JSONB, "sqlite")
     def _compile_jsonb_sqlite(_element, _compiler, **_kw):
         return "JSON"
@@ -156,13 +201,19 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
 
     saved_cols = []
-    for model_cls, col_name in ((Restaurant, "geom"), (Driver, "geom"), (Order, "delivery_geom")):
+    for model_cls, col_name in (
+        (Restaurant, "geom"),
+        (Driver, "geom"),
+        (Order, "delivery_geom"),
+    ):
         col = model_cls.__table__.c[col_name]
         saved_cols.append((col, col.type, col.computed))
         col.type = String()
         col.computed = None
 
-    sqlite_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    sqlite_engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
 
     @event.listens_for(sqlite_engine, "connect")
     def _register_postgis_functions(dbapi_conn, _record):
@@ -172,14 +223,18 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
 
     try:
         Base.metadata.create_all(bind=sqlite_engine)
-        SessionTesting = sessionmaker(autocommit=False, autoflush=False, bind=sqlite_engine)
+        SessionTesting = sessionmaker(
+            autocommit=False, autoflush=False, bind=sqlite_engine
+        )
         with SessionTesting() as init_db:
             init_db.add(FeeSettings(id=1))
             admin = User(
                 full_name="Admin E2E",
                 email="admin_e2e@labep.vn",
                 phone="0900000099",
-                password_hash=__import__("app.services.auth", fromlist=["hash_password"]).hash_password("Admin123!"),
+                password_hash=__import__(
+                    "app.services.auth", fromlist=["hash_password"]
+                ).hash_password("Admin123!"),
                 role=UserRole.ADMIN,
                 is_verified=True,
             )
@@ -191,6 +246,7 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
                 yield db
 
         app.dependency_overrides[get_db] = override_get_db
+        monkeypatch.setattr("Routers.Restaurant.SessionLocal", SessionTesting)
 
         with TestClient(app) as client:
             # 1. Merchant đăng ký & tạo món ăn
@@ -209,8 +265,35 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
                 },
             )
             assert m_reg.status_code == 201
-            m_token = m_reg.json()["access_token"]
-            rest_id = client.get("/api/v1/merchant/profile", headers={"Authorization": f"Bearer {m_token}"}).json()["profile"]["restaurant_id"]
+            a_token = client.post(
+                "/api/v1/auth/login",
+                json={"username": "admin_e2e@labep.vn", "password": "Admin123!"},
+            ).json()["access_token"]
+            assert (
+                client.patch(
+                    f"/api/v1/admin/users/{m_reg.json()['user']['id']}/status",
+                    headers={"Authorization": f"Bearer {a_token}"},
+                    json={"status": "ACTIVE", "reason": "Duyệt quán E2E"},
+                ).status_code
+                == 200
+            )
+            m_token = client.post(
+                "/api/v1/auth/login",
+                json={"username": "merchant_e2e@labep.vn", "password": "Password123!"},
+            ).json()["access_token"]
+            rest_id = client.get(
+                "/api/v1/merchant/profile",
+                headers={"Authorization": f"Bearer {m_token}"},
+            ).json()["profile"]["restaurant_id"]
+
+            assert (
+                client.put(
+                    "/api/v1/merchant/profile",
+                    headers={"Authorization": f"Bearer {m_token}"},
+                    json={"is_open": True},
+                ).status_code
+                == 200
+            )
 
             # Cập nhật geom WKT để SQLite ST_DistanceSphere mô phỏng PostGIS
             with SessionTesting() as db:
@@ -221,7 +304,11 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
             dish = client.post(
                 "/api/v1/merchant/dishes",
                 headers={"Authorization": f"Bearer {m_token}"},
-                json={"name": "Cơm Gà E2E", "category": "Thực đơn chính", "price": 55000},
+                json={
+                    "name": "Cơm Gà E2E",
+                    "category": "Thực đơn chính",
+                    "price": 55000,
+                },
             ).json()["dish"]
 
             # 2. Driver đăng ký, nạp ví ký quỹ COD & mở WebSocket Restaurant đồng thời
@@ -237,10 +324,27 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
                 },
             )
             assert d_reg.status_code == 201
-            d_token = d_reg.json()["access_token"]
+            assert (
+                client.patch(
+                    f"/api/v1/admin/users/{d_reg.json()['user']['id']}/status",
+                    headers={"Authorization": f"Bearer {a_token}"},
+                    json={"status": "ACTIVE", "reason": "Duyệt tài xế E2E"},
+                ).status_code
+                == 200
+            )
+            d_token = client.post(
+                "/api/v1/auth/login",
+                json={"username": "driver_e2e@labep.vn", "password": "Password123!"},
+            ).json()["access_token"]
             d_user_id = d_reg.json()["user"]["id"]
             with SessionTesting() as db:
-                w = db.query(__import__("app.model.entities", fromlist=["Wallet"]).Wallet).filter_by(user_id=d_user_id).one()
+                w = (
+                    db.query(
+                        __import__("app.model.entities", fromlist=["Wallet"]).Wallet
+                    )
+                    .filter_by(user_id=d_user_id)
+                    .one()
+                )
                 w.balance = 500000
                 db.commit()
 
@@ -259,6 +363,7 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
             c_token = c_reg.json()["access_token"]
 
             with client.websocket_connect("/ws/restaurant/orders") as rest_ws:
+                rest_ws.send_json({"token": m_token})
                 assert rest_ws.receive_json()["event"] == "CONNECTED"
                 assert (
                     client.post(
@@ -281,7 +386,9 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
                     },
                 ).json()
                 ws_msg = rest_ws.receive_json()
-                assert ws_msg["event"] == "NEW_ORDER" and ws_msg["order_id"] == order["id"]
+                assert (
+                    ws_msg["event"] == "NEW_ORDER" and ws_msg["order_id"] == order["id"]
+                )
 
             # 4. Merchant nhận đơn & hoàn tất chế biến READY_FOR_PICKUP
             assert (
@@ -351,7 +458,10 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
                 headers={"Authorization": f"Bearer {d_token}"},
                 json={"cod_collected": True},
             )
-            assert completed.status_code == 200 and completed.json()["trip"]["status"] == "DELIVERED"
+            assert (
+                completed.status_code == 200
+                and completed.json()["trip"]["status"] == "DELIVERED"
+            )
 
             # 6. Admin kiểm tra báo cáo tổng quan, bản đồ điều phối & audit logs
             a_login = client.post(
@@ -359,11 +469,20 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
                 json={"username": "admin_e2e@labep.vn", "password": "Admin123!"},
             )
             a_token = a_login.json()["access_token"]
-            overview = client.get("/api/v1/admin/reports/overview", headers={"Authorization": f"Bearer {a_token}"}).json()
+            overview = client.get(
+                "/api/v1/admin/reports/overview",
+                headers={"Authorization": f"Bearer {a_token}"},
+            ).json()
             assert overview["completed_orders"] == 1 and overview["gmv"] == 110000
-            logs = client.get("/api/v1/admin/audit-logs", headers={"Authorization": f"Bearer {a_token}"}).json()
+            logs = client.get(
+                "/api/v1/admin/audit-logs",
+                headers={"Authorization": f"Bearer {a_token}"},
+            ).json()
             assert logs["total"] >= 4
-            map_data = client.get("/api/v1/admin/dispatch/map", headers={"Authorization": f"Bearer {a_token}"}).json()
+            map_data = client.get(
+                "/api/v1/admin/dispatch/map",
+                headers={"Authorization": f"Bearer {a_token}"},
+            ).json()
             assert len(map_data["drivers"]) == 1
     finally:
         app.dependency_overrides.clear()
@@ -376,7 +495,9 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
 def test_load_benchmark_500_concurrent_websockets_and_http():
     """Kiểm thử tải hệ thống (STT 42 & 45): mô phỏng 500 kết nối WebSocket & 500 HTTP requests."""
     report = run_load_benchmark(ws_connections=500, http_requests=500, concurrency=50)
-    assert report["websocket"]["succeeded"] == 500, report["websocket"].get("sample_errors")
+    assert report["websocket"]["succeeded"] == 500, report["websocket"].get(
+        "sample_errors"
+    )
     assert report["websocket"]["failed"] == 0, report["websocket"]
     assert report["http"]["succeeded"] == 500, report["http"].get("sample_errors")
     assert report["http"]["failed"] == 0, report["http"]

@@ -47,3 +47,18 @@ Thumbs.db
 # Private uploaded delivery evidence
 Resource/delivery_proofs/
 Resource/uploads/
+
+# Frontend development dependencies
+node_modules/
+
+# Local validation outputs; keep source and reproducible tests only.
+.pytest_cache/
+test-results/
+playwright-report/
+*browser-results.json
+browser-second-api-audit.json
+frontend-layout-results.json
+js-syntax-results.json
+pytest-results.txt
+
+browser-maps-images.json

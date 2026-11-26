@@ -24,7 +24,7 @@ INSERT INTO restaurants (
 VALUES (
     1, 2, 'Bếp Nhà — Cơm Ngon Mỗi Ngày', 'bep-nha-com-ngon-moi-ngay', '02838229911',
     '124 Nguyễn Thị Minh Khai, Phường Võ Thị Sáu, Quận 3, TP.HCM',
-    10.7789210, 106.6914050, 7.0, '07:00:00', '21:30:00', TRUE, TRUE,
+    10.7789210, 106.6914050, 15.0, '07:00:00', '21:30:00', TRUE, TRUE,
     15, 4.90, 128,
     '/static/images/bep-nha-avatar.jpg', '/static/images/bep-nha-banner.jpg'
 )

@@ -1,18 +1,58 @@
 <div id="toast" class="toast" role="status" hidden></div>
 <div id="cartModal" class="backdrop" hidden>
-    <section class="drawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle">
-        <button id="cartClose" class="close" aria-label="Đóng giỏ hàng">×</button>
-        <div class="eyebrow">Bữa ngon của bạn (UC-03, FR-03)</div>
-        <h2 id="cartTitle">Giỏ hàng</h2>
-        <div id="cartItems"></div>
-        <div class="buyrow">
-            <b>Tổng cộng</b>
-            <b id="cartTotal" class="price"></b>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px">
-            <a href="/cart" style="text-align:center;padding:12px;border-radius:9px;border:1px solid #146345;color:#146345;text-decoration:none;font-weight:700;font-size:12px">Xem giỏ hàng</a>
-            <a href="/checkout" style="text-align:center;padding:12px;border-radius:9px;background:#146345;color:white;text-decoration:none;font-weight:700;font-size:12px">Thanh toán →</a>
-        </div>
-        <p class="note" style="margin-top:16px">Giỏ hàng đồng bộ localStorage. Nhấn Thanh toán để chuyển sang bước tạo đơn (UC-04).</p>
-    </section>
+  <section
+    class="drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="cartTitle"
+  >
+    <button id="cartClose" class="close" aria-label="Đóng giỏ hàng">×</button>
+    <div class="eyebrow">BỮA NGON CỦA BẠN</div>
+    <h2 id="cartTitle">Giỏ hàng</h2>
+    <div id="cartItems"></div>
+    <div class="buyrow">
+      <b>Tổng cộng</b>
+      <b id="cartTotal" class="price"></b>
+    </div>
+    <div
+      style="
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 18px;
+      "
+    >
+      <a
+        href="/cart"
+        style="
+          text-align: center;
+          padding: 12px;
+          border-radius: 9px;
+          border: 1px solid #146345;
+          color: #146345;
+          text-decoration: none;
+          font-weight: 700;
+          font-size: 12px;
+        "
+        >Xem giỏ hàng</a
+      >
+      <a
+        href="/checkout"
+        style="
+          text-align: center;
+          padding: 12px;
+          border-radius: 9px;
+          background: #146345;
+          color: white;
+          text-decoration: none;
+          font-weight: 700;
+          font-size: 12px;
+        "
+        >Thanh toán →</a
+      >
+    </div>
+    <p class="note" style="margin-top: 16px">
+      Phí giao và ưu đãi được tính theo địa chỉ ở bước thanh toán.
+    </p>
+  </section>
 </div>

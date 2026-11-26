@@ -1,880 +1,234 @@
-/**
- * Driver Portal Interactive Module (M1 Frontend - STT 35, 36, 37, 38)
- * - STT 35: Định vị GPS liên tục mỗi 10s (navigator.geolocation + POST /api/v1/driver/location + WS /ws/driver/live).
- * - STT 36: Bản đồ Leaflet + Vòng quét PostGIS 3km/5km + Danh sách Offer thực tế & countdown 30s.
- * - STT 37: Bản đồ OSRM lộ trình thực + Bộ mô phỏng xe chạy Demo + Cập nhật bước (ARRIVED_AT_STORE -> PICKED_UP -> DELIVERED + POD upload).
- * - STT 38: Dashboard Ví tài xế & Cảnh báo khóa nhận cuốc COD khi số dư khả dụng < 100.000đ.
- */
-(function () {
-    "use strict";
-
-    const MIN_REQUIRED_BALANCE = 100000;
-    const GPS_INTERVAL_MS = 10000;
-    const OFFER_COUNTDOWN_SECONDS = 30;
-    const DEFAULT_RESTAURANT = { lat: 10.778921, lng: 106.691405, name: "Bếp Nhà — Cơm Ngon Mỗi Ngày" };
-    const DEFAULT_DROPOFF = { lat: 10.7326, lng: 106.6998, address: "19 Nguyễn Hữu Thọ, Quận 7" };
-
-    let currentLat = 10.7791;
-    let currentLng = 106.6928;
-    let currentHeading = 0;
-    let currentSpeedKmh = 24;
-    let currentAccuracyM = 12;
-    let activeOrderId = null;
-    let currentTrip = null;
-    let currentOffers = [];
-    let countdownTimer = null;
-    let driverSocket = null;
-
-    function formatVND(amount) {
-        return Number(amount || 0).toLocaleString("vi-VN") + "đ";
-    }
-
-    function getToken() {
-        try {
-            return localStorage.getItem("labep-token") || "";
-        } catch {
-            return "";
-        }
-    }
-
-    function showToast(message, tone) {
-        let container = document.getElementById("driverToastContainer");
-        if (!container) {
-            container = document.createElement("div");
-            container.id = "driverToastContainer";
-            container.className = "fixed bottom-20 right-4 z-50 flex flex-col gap-2 max-w-sm";
-            document.body.appendChild(container);
-        }
-        const palette =
-            tone === "danger"
-                ? "bg-red-700 text-white border-red-800"
-                : tone === "warning"
-                ? "bg-amber-600 text-white border-amber-700"
-                : "bg-[#143e31] text-white border-[#146345]";
-        const toast = document.createElement("div");
-        toast.className = `rounded-xl border px-4 py-3 text-xs font-semibold shadow-xl transition-all ${palette}`;
-        toast.textContent = message;
-        container.appendChild(toast);
-        setTimeout(() => {
-            toast.style.opacity = "0";
-            setTimeout(() => toast.remove(), 250);
-        }, 3000);
-    }
-
-    async function apiFetch(url, options) {
-        const token = getToken();
-        if (!token) return null;
-        const headers = Object.assign(
-            { Authorization: `Bearer ${token}` },
-            options && options.headers ? options.headers : {}
-        );
-        const resp = await fetch(url, Object.assign({}, options, { headers }));
-        if (!resp.ok) {
-            const err = await resp.json().catch(() => ({}));
-            throw new Error(err.detail || "Yêu cầu thất bại.");
-        }
-        return resp.json();
-    }
-
-    function updateWsStatusBadge(elId, state) {
-        const el = document.getElementById(elId);
-        if (!el) return;
-        if (state === "LIVE") {
-            el.className = "bg-emerald-50 text-[#146345] border border-emerald-200 font-bold text-[11px] px-2.5 py-1 rounded-full";
-            el.textContent = "● WS LIVE (<1s)";
-        } else if (state === "POLLING") {
-            el.className = "bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[11px] px-2.5 py-1 rounded-full";
-            el.textContent = "↻ POLLING 5s (Dự phòng)";
-        } else {
-            el.className = "bg-gray-100 text-gray-600 border border-gray-200 font-bold text-[11px] px-2.5 py-1 rounded-full";
-            el.textContent = "○ DEMO / OFFLINE";
-        }
-    }
-
-    // =========================================================================
-    // STT 35: ĐỊNH VỊ GPS LIÊN TỤC MỖI 10 GIÂY (+ TELEMETRY HEADING / SPEED)
-    // =========================================================================
-    async function pushDriverLocation(lat, lng, opts) {
-        const gps = window.LaBepGPS;
-        if (gps && (lat !== currentLat || lng !== currentLng)) {
-            currentHeading = gps.bearingDeg(currentLat, currentLng, lat, lng);
-        }
-        currentLat = Number(lat);
-        currentLng = Number(lng);
-        const heading = opts && opts.heading != null ? opts.heading : currentHeading;
-        const speedKmh = opts && opts.speedKmh != null ? opts.speedKmh : currentSpeedKmh;
-        const accuracyM = opts && opts.accuracyM != null ? opts.accuracyM : currentAccuracyM;
-
-        const readout = document.getElementById("driverGpsReadout");
-        if (readout) {
-            readout.textContent = `Tọa độ: ${currentLat.toFixed(5)}° N, ${currentLng.toFixed(5)}° E • Hướng: ${Math.round(heading)}° • Sai số: ±${Math.round(accuracyM)}m • Bán kính 3.0 km (mở rộng 5.0 km)`;
-        }
-
-        const payload = {
-            latitude: currentLat,
-            longitude: currentLng,
-            heading,
-            speed_kmh: speedKmh,
-            accuracy_m: accuracyM,
-        };
-
-        try {
-            const data = await apiFetch("/api/v1/driver/location", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload),
-            });
-            if (data) {
-                if (data.driver) {
-                    const avail = (data.driver.wallet_balance || 0) - (data.driver.wallet_locked_balance || 0);
-                    checkWalletThreshold(avail, data.driver.is_locked_for_dispatch);
-                }
-                if (data.gps_telemetry && opts && opts.onTelemetry) {
-                    opts.onTelemetry(data.gps_telemetry);
-                }
-                if (Array.isArray(data.offers) && opts && opts.onOffers) {
-                    opts.onOffers(data.offers);
-                }
-            }
-            return data;
-        } catch {
-            return null;
-        }
-    }
-
-    function initGpsHeartbeat(onLocationUpdate) {
-        const toggle = document.getElementById("driverOnlineToggle");
-        if (toggle) {
-            toggle.addEventListener("change", async function () {
-                const isOnline = toggle.checked;
-                try {
-                    const data = await apiFetch("/api/v1/driver/status", {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ is_online: isOnline }),
-                    });
-                    if (data && Array.isArray(data.offers) && onLocationUpdate) {
-                        onLocationUpdate({ offers: data.offers, driver: data.driver });
-                    }
-                } catch {
-                    // ignore offline preview
-                }
-                showToast(
-                    isOnline ? "● Đã bật trạng thái Sẵn sàng nhận đơn!" : "○ Đã tạm tắt nhận cuốc mới.",
-                    isOnline ? "success" : "warning"
-                );
-            });
-        }
-
-        if (navigator.geolocation) {
-            navigator.geolocation.watchPosition(
-                (pos) => {
-                    currentLat = pos.coords.latitude;
-                    currentLng = pos.coords.longitude;
-                    if (pos.coords.heading != null && !Number.isNaN(pos.coords.heading)) {
-                        currentHeading = pos.coords.heading;
-                    }
-                    if (pos.coords.speed != null && !Number.isNaN(pos.coords.speed)) {
-                        currentSpeedKmh = Number((pos.coords.speed * 3.6).toFixed(1));
-                    }
-                    if (pos.coords.accuracy != null) {
-                        currentAccuracyM = pos.coords.accuracy;
-                    }
-                },
-                () => {},
-                { enableHighAccuracy: true, maximumAge: 5000 }
-            );
-        }
-
-        setInterval(() => {
-            if (!toggle || toggle.checked) {
-                pushDriverLocation(currentLat, currentLng, {
-                    onOffers: (offers) => onLocationUpdate && onLocationUpdate({ offers }),
-                    onTelemetry: (telemetry) => onLocationUpdate && onLocationUpdate({ telemetry }),
-                });
-            }
-        }, GPS_INTERVAL_MS);
-    }
-
-    // =========================================================================
-    // STT 38: KIỂM TRA HẠN MỨC VÍ TÀI XẾ (< 100.000đ -> KHÓA NHẬN CUỐC COD)
-    // =========================================================================
-    function checkWalletThreshold(availableBalance, isLockedFlag) {
-        const existingBanner = document.getElementById("driverWalletLockBanner");
-        const isLocked = Boolean(isLockedFlag) || Number(availableBalance) < MIN_REQUIRED_BALANCE;
-
-        if (!isLocked) {
-            if (existingBanner) existingBanner.remove();
-            return;
-        }
-
-        if (!existingBanner) {
-            const main = document.querySelector("main");
-            if (main) {
-                const banner = document.createElement("div");
-                banner.id = "driverWalletLockBanner";
-                banner.className =
-                    "rounded-2xl bg-red-50 border-2 border-red-300 text-red-800 p-4 mb-4 text-xs flex items-center justify-between gap-3";
-                banner.innerHTML = `
-                    <div>
-                        <div class="font-extrabold text-sm">🔒 Ví tài xế dưới hạn mức ký quỹ tối thiểu (${formatVND(MIN_REQUIRED_BALANCE)})</div>
-                        <div class="mt-0.5">Số dư khả dụng hiện tại: <b>${formatVND(availableBalance)}</b>. Hệ thống tạm khóa nhận cuốc COD mới cho tới khi bạn nạp thêm ký quỹ.</div>
-                    </div>
-                    <a href="/driver/earnings" class="shrink-0 rounded-xl bg-red-700 text-white font-bold px-3.5 py-2 no-underline">Xem ví</a>
-                `;
-                main.prepend(banner);
-            }
-        }
-    }
-
-    // =========================================================================
-    // STT 36: BẢN ĐỒ NHẬN CUỐC + RENDER OFFER THỰC TẾ + COUNTDOWN 30 GIÂY
-    // =========================================================================
-    function initOrderBoardPage() {
-        if (window.location.pathname !== "/driver/order-board") return;
-
-        const gps = window.LaBepGPS;
-        const map = gps ? gps.createMap("driverBoardMap", currentLat, currentLng, 13) : null;
-        let driverMarker = null;
-        let circle3km = null;
-        let circle5km = null;
-        let offerMarkers = [];
-
-        function syncBoardMap(offers) {
-            if (!map || typeof window.L === "undefined") return;
-            if (!driverMarker) {
-                driverMarker = window.L.marker([currentLat, currentLng], {
-                    icon: gps.makeIcon("driver", currentHeading),
-                })
-                    .addTo(map)
-                    .bindPopup("<b>Vị trí GPS của bạn</b>");
-                circle3km = window.L.circle([currentLat, currentLng], {
-                    radius: 3000,
-                    color: "#059669",
-                    weight: 1.5,
-                    fillColor: "#10b981",
-                    fillOpacity: 0.08,
-                }).addTo(map);
-                circle5km = window.L.circle([currentLat, currentLng], {
-                    radius: 5000,
-                    color: "#d97706",
-                    weight: 1.2,
-                    dashArray: "6 6",
-                    fillOpacity: 0.02,
-                }).addTo(map);
-            } else {
-                driverMarker.setLatLng([currentLat, currentLng]);
-                driverMarker.setIcon(gps.makeIcon("driver", currentHeading));
-                circle3km.setLatLng([currentLat, currentLng]);
-                circle5km.setLatLng([currentLat, currentLng]);
-            }
-
-            offerMarkers.forEach((m) => m.remove());
-            offerMarkers = [];
-            (offers || []).forEach((o) => {
-                if (o.pickup_latitude != null && o.pickup_longitude != null) {
-                    const marker = window.L.marker([o.pickup_latitude, o.pickup_longitude], {
-                        icon: gps.makeIcon("restaurant"),
-                    })
-                        .addTo(map)
-                        .bindPopup(`<b>${o.restaurant_name}</b><br/>#${o.order_code} • Cách ${o.distance_to_pickup_km ?? "?"} km`);
-                    offerMarkers.push(marker);
-                }
-            });
-        }
-
-        function startCountdown(seconds) {
-            if (countdownTimer) clearInterval(countdownTimer);
-            const countdownEl = document.getElementById("driverOfferCountdown");
-            let remaining = Math.max(0, Number(seconds ?? OFFER_COUNTDOWN_SECONDS));
-            if (!countdownEl) return;
-            countdownEl.textContent = `00:${String(remaining).padStart(2, "0")}s`;
-            countdownTimer = setInterval(() => {
-                remaining -= 1;
-                if (remaining <= 0) {
-                    clearInterval(countdownTimer);
-                    countdownEl.textContent = "00:00s (Hết hạn)";
-                    showToast("⏱ Đề xuất cuốc đã hết thời gian 30s, hệ thống chuyển sang tài xế kế cận.", "warning");
-                    return;
-                }
-                countdownEl.textContent = `00:${String(remaining).padStart(2, "0")}s`;
-            }, 1000);
-        }
-
-        function renderOffers(offers) {
-            currentOffers = offers || [];
-            const countEl = document.getElementById("driverQueueCount");
-            if (countEl) countEl.textContent = String(currentOffers.length);
-            syncBoardMap(currentOffers);
-
-            const container = document.getElementById("driverOfferList");
-            if (!container || currentOffers.length === 0) {
-                if (currentOffers.length === 0 && getToken()) {
-                    if (container) {
-                        container.innerHTML = `
-                            <section class="rounded-2xl border border-dashed border-[#c6d7b3] bg-white p-6 text-center text-xs text-[#819087]">
-                                <div class="text-2xl mb-2">📡</div>
-                                <div class="font-bold text-sm text-[#243b30]">Đang lắng nghe cuốc xe mới trong bán kính 3.0 km...</div>
-                                <div class="mt-1">Bạn có thể click trên bản đồ để di chuyển vị trí GPS hoặc bật/chờ quán hoàn tất món.</div>
-                            </section>`;
-                    }
-                }
-                return;
-            }
-
-            activeOrderId = currentOffers[0].order_id;
-            container.innerHTML = currentOffers
-                .map((offer, idx) => {
-                    const tierBadge =
-                        offer.dispatch_radius_tier === "5km_fallback"
-                            ? `<span class="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded ml-1">Mở rộng 5km</span>`
-                            : `<span class="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded ml-1">Trong 3km</span>`;
-                    const cdId = idx === 0 ? 'id="driverOfferCountdown"' : "";
-                    return `
-                    <section class="rounded-2xl border-2 border-[#146345] bg-white p-5 shadow-md space-y-4" data-offer-order="${offer.order_id}">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <span class="bg-[#f4c654] text-[#143e31] text-[10px] font-extrabold px-2.5 py-1 rounded uppercase tracking-wider">ĐỀ XUẤT THỰC TẾ</span>
-                                ${tierBadge}
-                                <h1 class="text-lg font-extrabold text-[#243b30] mt-2 mb-0">Đơn #${offer.order_code}</h1>
-                            </div>
-                            <div class="text-right">
-                                <div class="text-[11px] text-[#819087]">Tự động chuyển sau</div>
-                                <div class="text-xl font-extrabold text-amber-600" ${cdId}>00:${String(offer.seconds_remaining).padStart(2, "0")}s</div>
-                            </div>
-                        </div>
-                        <div class="grid grid-cols-3 gap-2 bg-[#f7f8f5] p-3 rounded-xl text-center text-xs border border-[#e3e8df]">
-                            <div>
-                                <span class="text-[#819087] block">Thu nhập ròng</span>
-                                <b class="text-base text-[#146345]">${formatVND(offer.estimated_net_earning)}</b>
-                            </div>
-                            <div class="border-x border-[#e3e8df]">
-                                <span class="text-[#819087] block">Đến quán / Giao</span>
-                                <b class="text-base text-[#243b30]">${offer.distance_to_pickup_km ?? "?"} / ${offer.delivery_distance_km ?? "?"} km</b>
-                            </div>
-                            <div>
-                                <span class="text-[#819087] block">Thu hộ COD</span>
-                                <b class="text-base text-[#b48a28]">${formatVND(offer.cod_amount)}</b>
-                            </div>
-                        </div>
-                        <div class="space-y-2 text-xs">
-                            <div><b class="text-[#146345]">LẤY:</b> ${offer.restaurant_name} — ${offer.pickup_address}</div>
-                            <div><b class="text-[#243b30]">GIAO:</b> ${offer.delivery_address}</div>
-                        </div>
-                        <div class="grid grid-cols-2 gap-3 pt-1">
-                            <button type="button" data-action="DECLINE" data-order="${offer.order_id}" class="offer-action-btn rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold py-3 text-xs cursor-pointer">
-                                ✕ Từ chối chuyến
-                            </button>
-                            <button type="button" data-action="ACCEPT" data-order="${offer.order_id}" class="offer-action-btn rounded-xl bg-[#146345] text-white font-bold py-3 text-xs border-0 cursor-pointer">
-                                ✓ Chấp nhận giao đơn
-                            </button>
-                        </div>
-                    </section>`;
-                })
-                .join("");
-
-            startCountdown(currentOffers[0].seconds_remaining);
-
-            container.querySelectorAll(".offer-action-btn").forEach((btn) => {
-                btn.addEventListener("click", async () => {
-                    const oid = btn.getAttribute("data-order");
-                    const action = btn.getAttribute("data-action");
-                    try {
-                        await apiFetch(`/api/v1/driver/orders/${oid}/response`, {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ action }),
-                        });
-                        if (action === "ACCEPT") {
-                            showToast("✓ Đã nhận cuốc thành công!", "success");
-                            window.location.href = "/driver/delivery-active";
-                        } else {
-                            showToast("✕ Đã từ chối cuốc xe.", "warning");
-                            renderOffers(currentOffers.filter((o) => String(o.order_id) !== String(oid)));
-                        }
-                    } catch (err) {
-                        showToast(err.message, "danger");
-                    }
-                });
-            });
-        }
-
-        // Bind fallback static buttons when in offline preview mode
-        const staticDecline = document.querySelector("#driverOfferSection button.border-red-200");
-        if (staticDecline) {
-            staticDecline.addEventListener("click", () => {
-                const sec = document.getElementById("driverOfferSection");
-                if (sec) sec.style.opacity = "0.55";
-                showToast("✕ Đã từ chối cuốc (Chế độ Preview).", "warning");
-            });
-        }
-        startCountdown(OFFER_COUNTDOWN_SECONDS);
-        syncBoardMap([]);
-
-        if (map) {
-            map.on("click", async (e) => {
-                const clickToggle = document.getElementById("driverClickMoveToggle");
-                if (clickToggle && !clickToggle.checked) return;
-                await pushDriverLocation(e.latlng.lat, e.latlng.lng, {
-                    onOffers: renderOffers,
-                });
-                syncBoardMap(currentOffers);
-                showToast(`📍 Đã cập nhật GPS tới (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`, "success");
-            });
-        }
-
-        const btnRealGps = document.getElementById("btnDriverRealGps");
-        if (btnRealGps) {
-            btnRealGps.addEventListener("click", async () => {
-                await pushDriverLocation(currentLat, currentLng, { onOffers: renderOffers });
-                syncBoardMap(currentOffers);
-                showToast("📡 Đã đồng bộ tọa độ GPS lên hệ thống!", "success");
-            });
-        }
-
-        function fetchBoardState() {
-            apiFetch("/api/v1/driver/orders/current")
-                .then((data) => {
-                    if (!data) return;
-                    if (data.driver) {
-                        if (data.driver.latitude != null && data.driver.longitude != null) {
-                            currentLat = data.driver.latitude;
-                            currentLng = data.driver.longitude;
-                        }
-                        checkWalletThreshold(data.driver.wallet_available_balance, data.driver.is_locked_for_dispatch);
-                    }
-                    if (data.trip) {
-                        window.location.href = "/driver/delivery-active";
-                        return;
-                    }
-                    if (Array.isArray(data.offers)) {
-                        renderOffers(data.offers);
-                    }
-                })
-                .catch(() => {});
-        }
-
-        if (getToken() && gps) {
-            driverSocket = gps.createResilientSocket({
-                wsPath: "/ws/driver/live",
-                token: getToken(),
-                pollFn: fetchBoardState,
-                pollIntervalMs: 5000,
-                onStatusChange: (st) => updateWsStatusBadge("driverWsStatus", st),
-                onMessage: (msg) => {
-                    if (msg.event === "CONNECTED" || msg.event === "NEW_OFFER" || msg.event === "LOCATION_ACK") {
-                        if (msg.driver && msg.driver.latitude != null) {
-                            currentLat = msg.driver.latitude;
-                            currentLng = msg.driver.longitude;
-                        }
-                        if (Array.isArray(msg.offers)) renderOffers(msg.offers);
-                    }
-                },
-            });
-        } else {
-            updateWsStatusBadge("driverWsStatus", "DEMO");
-        }
-
-        initGpsHeartbeat((update) => {
-            if (update.offers) renderOffers(update.offers);
-            else syncBoardMap(currentOffers);
+/* One persistent driver workspace: offers 30%, selected route/trip 70%. */
+class DriverPortal {
+  constructor(root) {
+    this.root=root;this.view=root.dataset.driverView;this.page=1;this.from='';this.to='';
+    this.trip=null;this.offers=[];this.selectedOfferId=null;this.latest=null;this.mutationEpoch=0;
+  }
+  async init() {
+    if(!View.requireLogin(this.root,'DRIVER'))return;
+    try {
+      [this.config,this.state]=await Promise.all([App.api.get('/api/v1/driver/dispatch-config'),App.api.get('/api/v1/driver/orders/current')]);
+      this.toggle=document.getElementById('driverOnlineToggle');this.toggle.checked=this.state.driver.is_online;
+      this.toggle.onchange=()=>View.run(null,async()=>{
+        const online=this.toggle.checked;this.toggle.disabled=true;
+        try{await this.action(()=>App.api.patch('/api/v1/driver/status',{is_online:online}));View.toast(online?'Đã bật nhận cuốc.':'Đã tắt nhận cuốc mới.');}
+        catch(e){this.toggle.checked=!online;throw e;}finally{this.toggle.disabled=false;}
+      });
+      if(this.view==='earnings')await this.earnings();
+      else {
+        document.body.classList.add('driver-dispatch-mode');
+        await this.buildLiveShell();this.applySnapshot(this.state);this.startGps();
+        const refresh=()=>this.refresh().catch(e=>View.toast(e.message));
+        this.timer=setInterval(()=>{if(this.socketStatus==='LIVE')refresh();},30000);
+        this.clock=setInterval(()=>this.tickOffers(),1000);
+        this.socket=window.LaBepGPS?.createResilientSocket({wsPath:'/ws/driver/live',token:()=>App.api.token,pollFn:refresh,
+          onStatusChange:status=>{this.socketStatus=status;this.root.querySelector('[data-live-status]').textContent=status==='LIVE'?'Trực tuyến • cập nhật qua WebSocket':'Đang kết nối lại • lấy trạng thái dự phòng mỗi 5 giây';},
+          onMessage:d=>{if(d.event==='NEW_OFFER'&&!this.trip&&!this.state.driver.is_busy){this.setOffers(d.offers||[]);this.renderSelection();this.drawMap();}if(['CONNECTED','TRIP_UPDATED'].includes(d.event))refresh();}
         });
-    }
-
-    // =========================================================================
-    // STT 37: BẢN ĐỒ LỘ TRÌNH THỰC + MÔ PHỎNG XE CHẠY GPS + 3 BƯỚC GIAO HÀNG
-    // =========================================================================
-    function initDeliveryActivePage() {
-        if (window.location.pathname !== "/driver/delivery-active") return;
-
-        const gps = window.LaBepGPS;
-        let pickupCoord = { ...DEFAULT_RESTAURANT };
-        let dropoffCoord = { ...DEFAULT_DROPOFF };
-        let simTimer = null;
-        let simPoints = [];
-        let simIdx = 0;
-
-        const map = gps ? gps.createMap("driverTripMap", currentLat, currentLng, 14) : null;
-        let driverMarker = null;
-        let pickupMarker = null;
-        let dropoffMarker = null;
-        let routeLine = null;
-        let trailLine = null;
-        const trailCoords = [];
-
-        function renderTripMap() {
-            if (!map || typeof window.L === "undefined") return;
-            if (!pickupMarker) {
-                pickupMarker = window.L.marker([pickupCoord.lat, pickupCoord.lng], {
-                    icon: gps.makeIcon("restaurant"),
-                })
-                    .addTo(map)
-                    .bindPopup(`<b>Lấy hàng:</b> ${pickupCoord.name}`);
-            } else {
-                pickupMarker.setLatLng([pickupCoord.lat, pickupCoord.lng]);
-            }
-            if (!dropoffMarker) {
-                dropoffMarker = window.L.marker([dropoffCoord.lat, dropoffCoord.lng], {
-                    icon: gps.makeIcon("customer"),
-                })
-                    .addTo(map)
-                    .bindPopup(`<b>Giao đến:</b> ${dropoffCoord.address}`);
-            } else {
-                dropoffMarker.setLatLng([dropoffCoord.lat, dropoffCoord.lng]);
-            }
-            if (!driverMarker) {
-                driverMarker = window.L.marker([currentLat, currentLng], {
-                    icon: gps.makeIcon("driver", currentHeading),
-                })
-                    .addTo(map)
-                    .bindPopup("<b>Tài xế (Bạn)</b>");
-                const group = window.L.featureGroup([driverMarker, pickupMarker, dropoffMarker]);
-                map.fitBounds(group.getBounds().pad(0.25));
-            } else {
-                driverMarker.setLatLng([currentLat, currentLng]);
-                driverMarker.setIcon(gps.makeIcon("driver", currentHeading));
-            }
-            if (!trailLine) {
-                trailLine = window.L.polyline(trailCoords, { color: "#146345", weight: 4 }).addTo(map);
-            } else {
-                trailLine.setLatLngs(trailCoords);
-            }
-        }
-
-        function updateTelemetryHUD(telemetry) {
-            const remEl = document.getElementById("driverTripRemaining");
-            const etaEl = document.getElementById("driverTripEta");
-            const geoEl = document.getElementById("driverTripGeofence");
-            const picked = currentTrip && (currentTrip.step === "PICKED_UP" || currentTrip.internal_status === "DELIVERING");
-            const target = picked ? dropoffCoord : pickupCoord;
-            const distKm = gps ? gps.haversineKm(currentLat, currentLng, target.lat, target.lng) : 0.7;
-            const eta = telemetry && telemetry.eta_minutes != null ? telemetry.eta_minutes : gps ? gps.etaMinutes(distKm, 22) : 3;
-            if (remEl) remEl.textContent = `${distKm.toFixed(2)} km`;
-            if (etaEl) etaEl.textContent = `~${eta} phút`;
-            if (geoEl) {
-                const distM = distKm * 1000;
-                if (distM <= 250) {
-                    geoEl.className = "text-sm text-[#146345] font-extrabold";
-                    geoEl.textContent = picked ? "✓ Đã tới điểm giao!" : "✓ Đã tới gần quán!";
-                } else {
-                    geoEl.className = "text-sm text-amber-700";
-                    geoEl.textContent = `Cách ${Math.round(distM)}m`;
-                }
-            }
-        }
-
-        async function drawPlannedRoute() {
-            if (!map || !gps || typeof window.L === "undefined") return;
-            const picked = currentTrip && (currentTrip.step === "PICKED_UP" || currentTrip.internal_status === "DELIVERING");
-            const leg1 = picked
-                ? await gps.fetchStreetRoute(currentLat, currentLng, dropoffCoord.lat, dropoffCoord.lng)
-                : [
-                      ...(await gps.fetchStreetRoute(currentLat, currentLng, pickupCoord.lat, pickupCoord.lng)),
-                      ...(await gps.fetchStreetRoute(pickupCoord.lat, pickupCoord.lng, dropoffCoord.lat, dropoffCoord.lng)),
-                  ];
-            simPoints = leg1;
-            if (routeLine) routeLine.remove();
-            routeLine = window.L.polyline(simPoints, {
-                color: "#2563eb",
-                weight: 4,
-                dashArray: "8 6",
-                opacity: 0.75,
-            }).addTo(map);
-        }
-
-        function applyTripData(trip) {
-            currentTrip = trip;
-            activeOrderId = trip.order_id;
-            const title = document.getElementById("driverTripTitle");
-            const badge = document.getElementById("driverTripStatusBadge");
-            if (title) title.textContent = `Đang thực hiện đơn #${trip.order_code}`;
-            if (badge) badge.textContent = `${trip.step} (${trip.internal_status})`;
-
-            if (trip.pickup) {
-                pickupCoord = {
-                    lat: Number(trip.pickup.latitude || DEFAULT_RESTAURANT.lat),
-                    lng: Number(trip.pickup.longitude || DEFAULT_RESTAURANT.lng),
-                    name: trip.pickup.name,
-                };
-                const pName = document.getElementById("driverPickupName");
-                const pAddr = document.getElementById("driverPickupAddress");
-                const pItems = document.getElementById("driverPickupItems");
-                if (pName) pName.textContent = trip.pickup.name;
-                if (pAddr) pAddr.textContent = trip.pickup.address;
-                if (pItems && Array.isArray(trip.items)) {
-                    pItems.textContent = trip.items.map((i) => `${i.quantity}x ${i.name}`).join(", ");
-                }
-            }
-            if (trip.dropoff) {
-                dropoffCoord = {
-                    lat: Number(trip.dropoff.latitude || DEFAULT_DROPOFF.lat),
-                    lng: Number(trip.dropoff.longitude || DEFAULT_DROPOFF.lng),
-                    address: trip.dropoff.address,
-                };
-                const dCust = document.getElementById("driverDropoffCustomer");
-                const dAddr = document.getElementById("driverDropoffAddress");
-                const dCod = document.getElementById("driverDropoffCod");
-                if (dCust) dCust.textContent = `Khách: ${trip.dropoff.customer_name || "Khách hàng"}`;
-                if (dAddr) dAddr.textContent = trip.dropoff.address;
-                if (dCod) dCod.textContent = `Thu hộ (${trip.payment_method}): ${formatVND(trip.cod_amount_due)}`;
-            }
-
-            const mOrder = document.getElementById("modalCompleteOrderLine");
-            const mCust = document.getElementById("modalCompleteCustomerLine");
-            const mCod = document.getElementById("modalCompleteCodLine");
-            const codCb = document.getElementById("codCollectedCheckbox");
-            if (mOrder) mOrder.textContent = `Đơn #${trip.order_code} • ${trip.payment_method} (${trip.payment_status})`;
-            if (mCust && trip.dropoff) mCust.textContent = `Khách hàng: ${trip.dropoff.customer_name || ""} (${trip.dropoff.phone || ""})`;
-            if (mCod) mCod.innerHTML = `Số tiền cần thu COD: <b class="text-[#146345]">${formatVND(trip.cod_amount_due)}</b>`;
-            if (codCb) codCb.checked = Number(trip.cod_amount_due) > 0;
-
-            renderTripMap();
-            updateTelemetryHUD();
-            drawPlannedRoute();
-        }
-
-        // GPS Route Simulator Controls
-        const btnSimStart = document.getElementById("btnSimStart");
-        const btnSimPause = document.getElementById("btnSimPause");
-        const speedSelect = document.getElementById("simSpeedSelect");
-        const simStatusEl = document.getElementById("driverSimStatus");
-
-        function stopSimulator() {
-            if (simTimer) {
-                clearInterval(simTimer);
-                simTimer = null;
-            }
-            if (simStatusEl) simStatusEl.textContent = "Đã tạm dừng mô phỏng GPS.";
-        }
-
-        if (btnSimStart) {
-            btnSimStart.addEventListener("click", async () => {
-                stopSimulator();
-                if (!simPoints.length) await drawPlannedRoute();
-                if (!simPoints.length) return;
-                if (simIdx >= simPoints.length) simIdx = 0;
-                const stepMs = Number(speedSelect ? speedSelect.value : 1500) || 1500;
-                if (simStatusEl) simStatusEl.textContent = `Đang mô phỏng xe di chuyển (${simIdx}/${simPoints.length} điểm)...`;
-
-                simTimer = setInterval(async () => {
-                    if (simIdx >= simPoints.length) {
-                        stopSimulator();
-                        if (simStatusEl) simStatusEl.textContent = "✓ Xe mô phỏng đã đến điểm đích!";
-                        showToast("✓ Đã chạy tới điểm đích!", "success");
-                        return;
-                    }
-                    const [lat, lng] = simPoints[simIdx];
-                    simIdx += 1;
-                    trailCoords.push([lat, lng]);
-                    const res = await pushDriverLocation(lat, lng, { speedKmh: 28, accuracyM: 8 });
-                    renderTripMap();
-                    updateTelemetryHUD(res && res.gps_telemetry);
-                    if (simStatusEl) simStatusEl.textContent = `Đang chạy mô phỏng: điểm ${simIdx}/${simPoints.length} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-                }, stepMs);
-            });
-        }
-        if (btnSimPause) btnSimPause.addEventListener("click", stopSimulator);
-
-        // Bind step buttons cleanly
-        const btnArrived = document.getElementById("btnStepArrived");
-        const btnPickedUp = document.getElementById("btnStepPickedUp");
-        const btnConfirmComplete = document.getElementById("btnConfirmComplete");
-        const modal = document.getElementById("modal_complete_delivery");
-
-        if (btnArrived) {
-            btnArrived.addEventListener("click", async () => {
-                if (activeOrderId) {
-                    try {
-                        const res = await apiFetch(`/api/v1/driver/orders/${activeOrderId}/step`, {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ step: "ARRIVED_AT_STORE" }),
-                        });
-                        if (res && res.trip) applyTripData(res.trip);
-                    } catch (err) {
-                        showToast(err.message, "danger");
-                        return;
-                    }
-                }
-                showToast("✓ Đã xác nhận tới quán lấy hàng (ARRIVED_AT_STORE)!", "success");
-            });
-        }
-
-        if (btnPickedUp) {
-            btnPickedUp.addEventListener("click", async () => {
-                if (activeOrderId) {
-                    try {
-                        const res = await apiFetch(`/api/v1/driver/orders/${activeOrderId}/step`, {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ step: "PICKED_UP" }),
-                        });
-                        if (res && res.trip) applyTripData(res.trip);
-                    } catch (err) {
-                        showToast(err.message, "danger");
-                        return;
-                    }
-                }
-                showToast("🛵 Đã lấy món — Bắt đầu giao tới khách (DELIVERING)!", "success");
-            });
-        }
-
-        if (btnConfirmComplete) {
-            btnConfirmComplete.removeAttribute("onclick");
-            btnConfirmComplete.addEventListener("click", async () => {
-                if (activeOrderId) {
-                    const codChecked = Boolean(document.getElementById("codCollectedCheckbox")?.checked);
-                    const fileInput = document.getElementById("proofImageInput");
-                    const proofFile = fileInput && fileInput.files && fileInput.files[0];
-                    try {
-                        if (proofFile) {
-                            const fd = new FormData();
-                            fd.append("cod_collected", codChecked ? "true" : "false");
-                            fd.append("proof", proofFile);
-                            await apiFetch(`/api/v1/driver/orders/${activeOrderId}/complete`, {
-                                method: "POST",
-                                body: fd,
-                            });
-                        } else {
-                            await apiFetch(`/api/v1/driver/orders/${activeOrderId}/complete`, {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ cod_collected: codChecked }),
-                            });
-                        }
-                    } catch (err) {
-                        showToast(err.message, "danger");
-                        return;
-                    }
-                }
-                stopSimulator();
-                if (modal) modal.close();
-                showToast("✓ Hoàn tất giao đơn! Đã hạch toán ví & giải phóng R_saved.", "success");
-            });
-        }
-
-        renderTripMap();
-        updateTelemetryHUD();
-        drawPlannedRoute();
-
-        if (getToken()) {
-            apiFetch("/api/v1/driver/orders/current")
-                .then((data) => {
-                    if (!data) return;
-                    if (data.driver && data.driver.latitude != null) {
-                        currentLat = data.driver.latitude;
-                        currentLng = data.driver.longitude;
-                        trailCoords.push([currentLat, currentLng]);
-                    }
-                    if (data.trip) applyTripData(data.trip);
-                })
-                .catch(() => {});
-            updateWsStatusBadge("driverTripWsBadge", "LIVE");
-        } else {
-            updateWsStatusBadge("driverTripWsBadge", "DEMO");
-        }
-        initGpsHeartbeat((upd) => {
-            renderTripMap();
-            updateTelemetryHUD(upd.telemetry);
+      }
+      window.addEventListener('pagehide',()=>{this.socket?.close();clearInterval(this.timer);clearInterval(this.clock);clearInterval(this.gpsTimer);if(this.watch!==undefined)navigator.geolocation?.clearWatch(this.watch);this.map?.destroy();},{once:true});
+    }catch(e){View.error(this.root,e);}
+  }
+  async action(fn) {
+    if(this.mutating)throw new Error('Đang xử lý thao tác trước, vui lòng đợi.');
+    this.mutating=true;this.mutationEpoch++;
+    try{return await fn();}
+    finally{this.mutating=false;this.mutationEpoch++;if(this.view!=='earnings')await this.refresh();}
+  }
+  async refresh() {
+    if(this.mutating){this.refreshQueued=true;return;}
+    if(this.refreshPromise){this.refreshQueued=true;return this.refreshPromise;}
+    this.refreshPromise=(async()=>{
+      do{
+        this.refreshQueued=false;const epoch=this.mutationEpoch;
+        const state=await App.api.get('/api/v1/driver/orders/current');
+        if(epoch===this.mutationEpoch&&!this.mutating)this.applySnapshot(state);
+        else this.refreshQueued=true;
+      }while(this.refreshQueued&&!this.mutating);
+    })();
+    try{await this.refreshPromise;}finally{this.refreshPromise=null;}
+  }
+  applySnapshot(state) {
+    const previous=this.trip;
+    this.state=state;this.trip=state.trip;this.toggle.checked=state.driver.is_online;
+    const w=state.driver;
+    this.root.querySelector('[data-wallet]').textContent=`Ví khả dụng ${View.money(w.wallet_available_balance)} • Giữ chỗ COD ${View.money(w.wallet_locked_balance)}${w.is_locked_for_dispatch?' • Quyền nhận COD đang khóa':''}`;
+    const issues=w.assignment_issues||[],box=this.root.querySelector('[data-dispatch-warning]');
+    box.hidden=!issues.length;box.textContent=issues.length?'Cần kiểm tra phân công: '+issues.map(i=>`${i.order_code}: ${i.reason}`).join(' ')+' Vui lòng liên hệ quản trị viên; hệ thống tạm dừng nhận cuốc mới.':'';
+    if(previous&&!this.trip)this.selectedOfferId=null;
+    this.setOffers(this.trip||w.is_busy?[]:state.offers||[]);
+    this.renderSelection();this.drawMap();
+  }
+  async buildLiveShell() {
+    this.root.innerHTML=`<div class="driver-console"><header class="driver-console-heading"><div><span class="portal-overline">KHÔNG GIAN TÀI XẾ</span><h1>Cuốc giao hàng của bạn</h1></div><div class="driver-console-meta"><p data-wallet></p><p data-live-status class="app-muted" aria-live="polite">Đang kết nối trực tuyến…</p></div></header><p data-driver-notice class="driver-notice" role="status" hidden></p><div class="driver-dispatch-grid"><aside class="driver-offer-pane" aria-label="Danh sách cuốc có thể nhận"><div class="driver-pane-heading"><h2>Cuốc có thể nhận</h2><span data-offer-count class="driver-count">0</span></div><p data-offer-context class="app-muted">Chọn một cuốc để xem điểm lấy, điểm giao và tiền cước.</p><div data-dispatch-warning class="driver-assignment-warning" role="alert" hidden></div><div data-offers></div></aside><section class="driver-trip-pane" aria-label="Bản đồ và chi tiết cuốc"><div data-route-summary></div><section class="live-map-shell"><div class="map-toolbar"><button type="button" data-map-fit>Xem toàn tuyến</button><button type="button" data-map-locate>Về vị trí của tôi</button><button type="button" data-map-expand aria-pressed="false">Phóng to bản đồ</button><button type="button" data-map-gps>Lấy lại GPS</button><button type="button" data-route-retry>Tải lại tuyến</button></div><div id="driverLiveMap" class="live-map"></div><p data-route-status aria-live="polite">Chọn một cuốc để xem tuyến đường.</p></section><div class="driver-gps-line" data-gps>Đang chờ vị trí thiết bị. Cho phép GPS để nhận cuốc gần bạn.</div><div data-live></div></section></div></div>`;
+    this.map=new App.MapCanvas(this.root.querySelector('#driverLiveMap'));await this.map.ready;
+    const shell=this.root.querySelector('.live-map-shell'),expand=this.root.querySelector('[data-map-expand]');
+    const resize=()=>{const open=shell.classList.toggle('is-expanded');expand.textContent=open?'Thu nhỏ bản đồ':'Phóng to bản đồ';expand.setAttribute('aria-pressed',String(open));setTimeout(()=>this.map.resize(),0);};
+    expand.onclick=resize;
+    const escape=e=>{if(e.key==='Escape'&&shell.classList.contains('is-expanded'))resize();};
+    window.addEventListener('keydown',escape);window.addEventListener('pagehide',()=>window.removeEventListener('keydown',escape),{once:true});
+    this.root.querySelector('[data-route-retry]').onclick=()=>{this.routeKey=null;this.routeAt=0;this.lastRouteTarget=null;this.drawMap();};
+    this.root.querySelector('[data-map-fit]').onclick=()=>this.map.fit(this.mapPoints||[]);
+    this.root.querySelector('[data-map-locate]').onclick=()=>{const p=App.MapConfig.point(this.state.driver);if(p)this.map.pan(p);else View.toast('Chưa có GPS. Bấm Lấy lại GPS và cho phép định vị.');};
+    this.root.querySelector('[data-map-gps]').onclick=e=>View.run(e.currentTarget,()=>this.locateOnce());
+    this.root.querySelector('[data-offers]').onclick=e=>{
+      const preview=e.target.closest('[data-preview]'),action=e.target.closest('[data-order]');
+      if(action)View.run(action,()=>this.respond(action.dataset.order,action.dataset.action));
+      else if(preview){this.selectedOfferId=Number(preview.dataset.preview);this.renderOffers();this.renderSelection();this.drawMap();}
+    };
+    this.root.querySelector('[data-live]').onclick=e=>{
+      const b=e.target.closest('button');if(!b)return;
+      View.run(b,async()=>{
+        const t=this.displayTrip();if(!t)return;
+        if(b.dataset.focusTarget){this.map.fit([t[b.dataset.focusTarget]]);return;}
+        if(!this.trip)return;
+        if(b.dataset.step)await this.action(()=>App.api.patch(`/api/v1/driver/orders/${t.order_id}/step`,{step:b.dataset.step}));
+        else if(b.hasAttribute('data-complete'))this.completeDialog(t);
+      });
+    };
+  }
+  setOffers(offers) {
+    this.offers=offers.filter(o=>new Date(o.expires_at).getTime()>Date.now());
+    if(!this.offers.some(o=>o.order_id===this.selectedOfferId))this.selectedOfferId=this.offers[0]?.order_id??null;
+    this.renderOffers();
+  }
+  tickOffers() {
+    const fresh=this.offers.filter(o=>new Date(o.expires_at).getTime()>Date.now());
+    if(fresh.length!==this.offers.length){this.setOffers(fresh);this.renderSelection();this.drawMap();}
+    this.root.querySelectorAll('[data-offer-expiry]').forEach(el=>el.textContent=Math.max(0,Math.ceil((new Date(el.dataset.offerExpiry).getTime()-Date.now())/1000))+' giây');
+  }
+  codLabel(t) {return t.payment_method==='COD'&&t.payment_status==='UNPAID'?View.money(t.cod_amount_due??t.cod_amount):'Đã thanh toán • không thu thêm';}
+  renderOffers() {
+    const box=this.root.querySelector('[data-offers]'),scroll=this.root.querySelector('.driver-offer-pane').scrollTop;
+    this.root.querySelector('[data-offer-count]').textContent=String(this.offers.length);
+    this.root.querySelector('[data-offer-context]').textContent=this.trip?'Bạn đang thực hiện một cuốc. Hoàn tất chuyến trước khi nhận cuốc tiếp theo.':'Chọn một cuốc để xem tuyến đường. Chỉ nhận chuyến khi bấm Nhận cuốc.';
+    let html;
+    if(this.trip)html=`<article class="driver-offer-card is-selected" data-current-card><span class="driver-state-pill">ĐANG THỰC HIỆN</span><h3>${View.escape(this.trip.order_code)}</h3><p>${View.escape(this.trip.pickup.name)}</p><p>${View.escape(this.trip.dropoff.address)}</p><strong>${View.money(this.trip.estimated_net_earning)} <small>thu nhập dự kiến</small></strong><p>${View.escape(View.label(this.trip.step))}</p></article>`;
+    else html=this.offers.map(o=>`<article class="driver-offer-card ${o.order_id===this.selectedOfferId?'is-selected':''}" data-offer-card="${o.order_id}"><button type="button" class="driver-offer-select" data-preview="${o.order_id}" aria-pressed="${o.order_id===this.selectedOfferId}"><span class="driver-offer-top"><b>${View.escape(o.order_code)}</b><span data-offer-expiry="${View.escape(o.expires_at)}"></span></span><h3>${View.escape(o.restaurant_name)}</h3><p class="driver-offer-address">${View.escape(o.pickup_address)}</p><p class="driver-offer-dropoff">→ ${View.escape(o.delivery_address)}</p><span class="driver-offer-distance">Đến quán ${this.km(o.distance_to_pickup_km)} · Giao ${this.km(o.delivery_distance_km)}</span><strong class="driver-offer-income">${View.money(o.estimated_net_earning)} <small>thu nhập dự kiến</small></strong><span class="driver-offer-payment">${this.codLabel(o)}</span></button><div class="driver-offer-actions"><button type="button" data-order="${o.order_id}" data-action="ACCEPT" class="app-primary">Nhận cuốc</button><button type="button" data-order="${o.order_id}" data-action="DECLINE">Từ chối</button></div></article>`).join('')||`<div class="driver-empty-state"><span aria-hidden="true">⌖</span><h3>${this.state.driver.is_busy?'Phân công cần kiểm tra':'Chưa có lời mời hợp lệ'}</h3><p>${this.state.driver.is_busy?'Xem thông báo phân công bên trên.':this.toggle.checked?'Giữ bật GPS để nhận lời mời gần bạn.':'Bật Sẵn sàng nhận cuốc và cho phép định vị.'}</p></div>`;
+    if(this.offerMarkup!==html){box.innerHTML=html;this.offerMarkup=html;}
+    this.root.querySelector('.driver-offer-pane').scrollTop=scroll;
+    this.root.querySelectorAll('[data-offer-expiry]').forEach(el=>el.textContent=Math.max(0,Math.ceil((new Date(el.dataset.offerExpiry).getTime()-Date.now())/1000))+' giây');
+  }
+  displayTrip() {
+    if(this.trip)return this.trip;
+    const o=this.offers.find(x=>x.order_id===this.selectedOfferId);if(!o)return null;
+    return {...o,preview:true,pickup:{name:o.restaurant_name,address:o.pickup_address,latitude:o.pickup_latitude,longitude:o.pickup_longitude},dropoff:{address:o.delivery_address,latitude:o.dropoff_latitude,longitude:o.dropoff_longitude},cod_amount_due:o.cod_amount};
+  }
+  km(value){return value==null?'Chưa có GPS':Number(value).toLocaleString('vi-VN',{maximumFractionDigits:2})+' km';}
+  renderSelection() {
+    const t=this.displayTrip(),box=this.root.querySelector('[data-live]');
+    const signature=JSON.stringify(t);if(this.selectionMarkup===signature)return;this.selectionMarkup=signature;
+    this.root.querySelector('[data-route-summary]').innerHTML=t?`<div class="driver-fare-grid"><section><span>Quán → khách</span><b data-delivery-distance>${this.km(t.delivery_distance_km)}</b><small>Quãng đường lưu theo đơn (ước tính)</small></section><section><span>Cước giao hàng</span><b>${View.money(t.delivery_fee)}</b><small>Đã chốt theo đơn</small></section><section><span>Thu tại khách</span><b class="driver-cod-label">${this.codLabel(t)}</b><small>${View.escape(View.label(t.payment_method))}</small></section><section class="driver-net"><span>Thu nhập dự kiến</span><b>${View.money(t.estimated_net_earning)}</b><small>Sau hoa hồng, gồm thưởng</small></section></div>`:'';
+    if(!t){box.innerHTML='<div class="driver-empty-detail"><h2>Chọn cuốc để xem hành trình</h2><p>Điểm lấy món, điểm giao, số km và tiền cước sẽ hiện ở đây.</p></div>';return;}
+    const ready=['READY_FOR_PICKUP','WAITING_FOR_DRIVER'].includes(t.internal_status);
+    box.innerHTML=`<article class="driver-trip-detail" data-selected-order="${t.order_id}"><header class="driver-trip-heading"><div><span class="driver-state-pill">${t.preview?'XEM TRƯỚC • CHƯA NHẬN':'CHUYẾN ĐANG THỰC HIỆN'}</span><h2>${View.escape(t.order_code)}</h2></div><span>${t.preview?'Chọn Nhận cuốc ở danh sách để bắt đầu':View.escape(View.label(t.step))}</span></header><div class="driver-address-grid"><section class="driver-address-card"><span class="driver-address-label">01 · ĐIỂM LẤY MÓN</span><h3>${View.escape(t.pickup.name)}</h3><p>${View.escape(t.pickup.address)}</p><div class="app-row"><button type="button" data-focus-target="pickup">Xem điểm lấy món</button>${t.pickup.phone?`<a href="tel:${View.escape(t.pickup.phone)}">Gọi quán</a>`:''}</div></section><section class="driver-address-card"><span class="driver-address-label">02 · ĐIỂM GIAO HÀNG</span>${t.dropoff.customer_name?`<h3>${View.escape(t.dropoff.customer_name)}</h3>`:''}<p>${View.escape(t.dropoff.address)}</p><div class="app-row"><button type="button" data-focus-target="dropoff">Xem điểm giao</button>${t.dropoff.phone?`<a href="tel:${View.escape(t.dropoff.phone)}">Gọi khách</a>`:''}</div></section></div><details class="driver-fare-breakdown"><summary>Chi tiết tiền cước và thu nhập</summary><p>Cước ${View.money(t.delivery_fee)} − hoa hồng ${View.money(t.platform_commission)} + thưởng ${View.money(t.driver_bonus)} = <strong>${View.money(t.estimated_net_earning)}</strong></p><p class="app-muted">Tuyến đường và thời gian OSRM mang tính tham khảo; không tự thay đổi cước của đơn.</p></details>${t.preview?`<p class="app-muted">Tài xế → quán: ${this.km(t.distance_to_pickup_km)} (khoảng cách địa lý).</p>`:`<section class="driver-order-items"><h3>Món cần giao</h3>${t.items.map(i=>`<p>${i.quantity} × ${View.escape(i.name)} ${i.note?'• '+View.escape(i.note):''}</p>`).join('')}${t.dropoff.note?`<p><strong>Ghi chú:</strong> ${View.escape(t.dropoff.note)}</p>`:''}</section><div class="driver-step-actions">${t.step==='ASSIGNED'?'<button class="app-primary" data-step="ARRIVED_AT_STORE">Đã tới quán</button>':t.step==='ARRIVED_AT_STORE'?`<button class="app-primary" data-step="PICKED_UP" ${ready?'':'disabled'}>Đã lấy món</button>${ready?'':'<span>Đang chờ quán báo món sẵn sàng.</span>'}`:t.step==='PICKED_UP'?'<button class="app-primary" data-complete>Xác nhận giao thành công</button>':''}</div>`}</article>`;
+  }
+  async respond(orderId,action) {
+    if(this.mutating)return;
+    if(this.trip||this.state.driver.is_busy)throw new Error('Hoàn tất chuyến hiện tại trước khi nhận cuốc mới.');
+    const offer=this.offers.find(o=>o.order_id===Number(orderId));
+    if(!offer||new Date(offer.expires_at).getTime()<=Date.now()){await this.refresh();throw new Error('Lời mời đã hết hạn. Hãy chọn cuốc còn hiệu lực.');}
+    await this.action(()=>App.api.post(`/api/v1/driver/orders/${orderId}/response`,{action}));
+    if(action==='ACCEPT'){this.root.querySelector('[data-driver-notice]').hidden=true;history.replaceState(null,'','/driver/delivery-active');App.ui.syncAccount();View.toast('Đã nhận cuốc. Điểm lấy và điểm giao ở bên phải.');}
+    else View.toast('Đã từ chối cuốc.');
+  }
+  completeDialog(t) {
+    const dialog=View.dialog('Xác nhận giao thành công',`<p>${View.escape(t.order_code)} • ${this.codLabel(t)}</p><form>${t.cod_amount_due>0?'<label class="app-option"><input type="checkbox" name="cod_collected" required> Tôi đã thu đủ tiền COD</label>':''}<label class="app-field">Ảnh giao hàng ${t.payment_method==='COD'?'(tùy chọn)':'(bắt buộc)'}<input type="file" name="proof" accept="image/jpeg,image/png,image/webp" ${t.payment_method==='COD'?'':'required'}></label><button type="submit">Hoàn tất giao hàng</button></form>`);
+    dialog.querySelector('form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;View.run(e.submitter,async()=>{
+      const fd=new FormData();fd.append('cod_collected',f.elements.cod_collected?.checked?'true':'false');if(f.elements.proof.files[0])fd.append('proof',f.elements.proof.files[0]);
+      await this.action(()=>App.api.post(`/api/v1/driver/orders/${t.order_id}/complete`,fd));dialog.close();
+      history.replaceState(null,'','/driver/order-board');App.ui.syncAccount();
+      const notice=this.root.querySelector('[data-driver-notice]');notice.hidden=false;notice.textContent=`Đã hoàn tất ${t.order_code} và cập nhật ví. Bạn có thể chọn cuốc mới; hệ thống không tự nhận chuyến tiếp theo.`;
+      View.toast('Đã hoàn tất giao hàng và cập nhật ví.');
+      await this.sendGps();await this.refresh();
+    });};
+  }
+  recordPosition(p) {
+    this.latest={latitude:p.coords.latitude,longitude:p.coords.longitude,heading:p.coords.heading,speed_kmh:p.coords.speed==null?null:Math.min(300,p.coords.speed*3.6),accuracy_m:Math.min(5000,p.coords.accuracy)};
+    this.latestAt=Date.now();this.root.querySelector('[data-gps]').textContent=`Vị trí thiết bị đã cập nhật • độ chính xác khoảng ${Math.round(p.coords.accuracy)} m`;
+    if(!this.lastSent)this.sendGps();
+  }
+  async locateOnce() {
+    if(!navigator.geolocation)throw new Error('Thiết bị chưa hỗ trợ định vị.');
+    const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:15000,maximumAge:5000}));
+    this.recordPosition(p);await this.sendGps();if(this.map)this.map.pan(this.latest);
+  }
+  startGps() {
+    if(!navigator.geolocation){View.toast('Thiết bị không hỗ trợ GPS.');return;}
+    this.watch=navigator.geolocation.watchPosition(p=>this.recordPosition(p),e=>View.toast('Không lấy được GPS: '+e.message),{enableHighAccuracy:true,maximumAge:5000});
+    this.gpsTimer=setInterval(()=>this.sendGps(),Math.max(1000,this.config.driver_gps_interval_sec*1000));
+  }
+  async sendGps() {
+    if(this.sendingGps||!this.latest||Date.now()-this.latestAt>30000||(!this.toggle.checked&&!this.trip))return;
+    this.sendingGps=true;const epoch=this.mutationEpoch;
+    try{const d=await App.api.post('/api/v1/driver/location',this.latest);this.lastSent=Date.now();
+      if(epoch!==this.mutationEpoch||this.mutating)return;
+      this.state.driver=d.driver;this.drawMap();
+      if(!this.trip&&!d.driver.is_busy){this.setOffers(d.offers||[]);this.renderSelection();this.drawMap();}
+    }catch(e){View.toast(e.message);}finally{this.sendingGps=false;}
+  }
+  drawMap() {
+    if(!this.map?.map)return;
+    const keys=[],points=[],d=this.state.driver,t=this.displayTrip();
+    const driverPoint=d.latitude!=null&&d.longitude!=null?App.MapConfig.point(d):null;
+    if(driverPoint){this.map.marker('driver',driverPoint,'Vị trí của tôi');keys.push('driver');points.push(driverPoint);}
+    if(t)for(const [key,label] of [['pickup','Lấy món tại quán'],['dropoff','Điểm giao khách']]){this.map.marker(key,t[key],label);keys.push(key);points.push(t[key]);}
+    this.map.retain(keys);this.mapPoints=points;
+    const focus=t?`${t.preview?'offer':'trip'}:${t.order_id}`:'idle';
+    if(this.fittedOrder!==focus&&points.length){this.map.fit(points);this.fittedOrder=focus;}
+    if(t){const delivery=t.preview||t.step==='PICKED_UP';this.routeTarget=`${focus}:${delivery?'delivery':'pickup'}`;const from=delivery?t.preview?t.pickup:driverPoint:driverPoint;
+      if(from)this.updateRoute(from,delivery?t.dropoff:t.pickup,this.routeTarget);else{this.routeTarget=null;this.map.clearRoute();this.root.querySelector('[data-route-status]').textContent='Chưa có GPS để tính tuyến tới quán. Điểm lấy và giao đã hiển thị trên bản đồ.';}
+    }else{this.routeTarget=null;this.map.clearRoute();this.root.querySelector('[data-route-status]').textContent='Chọn một cuốc để xem tuyến đường.';}
+  }
+  async updateRoute(from,to,target) {
+    if(this.routeBusy)return;
+    const key=`${target}:${Number(from.latitude).toFixed(3)},${Number(from.longitude).toFixed(3)}`;
+    if((this.routeKey===key&&!this.routeFailed&&Date.now()-(this.routeAt||0)<120000)||(this.lastRouteTarget===target&&Date.now()-(this.routeAt||0)<30000))return;
+    if(this.lastRouteTarget!==target){this.map.clearRoute();this.root.querySelector('[data-route-status]').textContent='Đang tải tuyến đường…';}
+    this.routeBusy=true;this.routeKey=key;this.routeAt=Date.now();this.lastRouteTarget=target;
+    try{const url='/api/v1/common/maps/route?'+new URLSearchParams({from_latitude:from.latitude,from_longitude:from.longitude,to_latitude:to.latitude,to_longitude:to.longitude});
+      let r;try{r=await App.api.get(url);}catch(e){if(e.status!==429)throw e;await new Promise(resolve=>setTimeout(resolve,1100));if(target!==this.routeTarget)return;r=await App.api.get(url);}
+      if(target!==this.routeTarget)return;
+      this.routeFailed=false;this.map.polyline(r.points);this.root.querySelector('[data-route-status]').textContent=`Tuyến đường tham khảo: ${r.distance_km} km • khoảng ${Math.ceil(r.duration_minutes)} phút. ${target.endsWith(':delivery')?'Đường tới điểm giao':'Đường tới quán'}. Tuyến ngắn nhất trong các lựa chọn OSRM trả về. © OpenStreetMap / OSRM`;
+    }catch(e){this.routeFailed=true;if(target===this.routeTarget){this.map.clearRoute();this.root.querySelector('[data-route-status]').textContent='Chưa tải được tuyến đường. Bản đồ tiếp tục cập nhật GPS; bấm Tải lại tuyến để thử lại.';}}
+    finally{this.routeBusy=false;if(this.routeTarget&&this.routeTarget!==target)this.drawMap();}
+  }
+  async earnings() {
+    const q = new URLSearchParams({ page: this.page, page_size: 10 });
+    if (this.from) q.set("from_date", this.from);
+    if (this.to) q.set("to_date", this.to);
+    const [d, w] = await Promise.all([
+      App.api.get("/api/v1/driver/earnings?" + q),
+      App.api.get("/api/v1/wallet/me"),
+    ]);
+    this.root.innerHTML = `<h1>Lịch sử chuyến & thu nhập</h1><form data-dates class="app-panel"><div class="app-grid">${View.field("Từ ngày", "from_date", this.from, "date")}${View.field("Đến ngày", "to_date", this.to, "date")}</div><button type="submit">Lọc</button></form><section class="app-grid"><article class="app-card">Thu nhập ròng <p class="app-stat">${View.money(d.net_earnings)}</p>${d.completed_trips} chuyến hoàn tất<p>Thưởng: ${View.money(d.driver_bonus)} • Hoa hồng sàn: ${View.money(d.platform_commission)}</p></article><article class="app-card">Giữ chỗ COD <p class="app-stat">${View.money(w.locked_balance)}</p></article><article class="app-card">Ví khả dụng <p class="app-stat">${View.money(w.available_balance)}</p>Ngưỡng COD ${View.money(w.min_required_balance)}</article></section><section class="app-panel"><h2>Nạp/rút sandbox</h2><p class="app-muted">Chỉ hoạt động khi máy chủ bật sandbox; không chuyển tiền ngân hàng.</p><form data-wallet>${View.field("Số tiền", "amount", 100000, "number", 'min="1" required')}<button value="topup">Nạp sandbox</button><button value="withdraw">Rút sandbox</button></form>${w.transactions.map((t) => `<p>${View.date(t.created_at)} • ${View.escape(t.description)} • ${View.money(t.amount)}</p>`).join("")}</section><section class="app-panel">${d.items.map((t) => `<p>${View.escape(t.order_code)} • ${View.date(t.delivered_at)} • ${t.distance_km} km • Thu nhập ${View.money(t.net_earning)} • Thưởng ${View.money(t.driver_bonus)} • Hoa hồng ${View.money(t.commission)} • COD ${View.money(t.cod_collected)}</p>`).join("") || "<p>Chưa có chuyến hoàn tất trong khoảng này.</p>"}${View.pager(d)}</section>`;
+    this.root.querySelector("[data-dates]").onsubmit = (e) => {
+      e.preventDefault();
+      const v = View.values(e.currentTarget);
+      this.from = v.from_date;
+      this.to = v.to_date;
+      this.page = 1;
+      View.run(e.submitter, () => this.earnings());
+    };
+    this.root.querySelectorAll("[data-page]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          this.page = Number(b.dataset.page);
+          View.run(b, () => this.earnings());
+        }),
+    );
+    this.root.querySelector("[data-wallet]").onsubmit = (e) => {
+      e.preventDefault();
+      const f = e.currentTarget,
+        b = e.submitter;
+      View.run(b, async () => {
+        await App.api.post("/api/v1/wallet/" + b.value, {
+          amount: Number(f.elements.amount.value),
         });
-    }
-
-    // =========================================================================
-    // STT 38: DASHBOARD VÍ TIỀN TÀI XẾ (/driver/earnings)
-    // =========================================================================
-    function initEarningsPage() {
-        if (window.location.pathname !== "/driver/earnings") return;
-
-        function renderWalletSnapshot(w) {
-            if (!w) return;
-            checkWalletThreshold(w.available_balance);
-            const elLocked = document.getElementById("driverLockedBalanceVal");
-            const elAvail = document.getElementById("driverAvailableBalanceVal");
-            if (elLocked) elLocked.textContent = formatVND(w.locked_balance);
-            if (elAvail) elAvail.textContent = formatVND(w.available_balance);
-            const txList = document.getElementById("driverWalletTxList");
-            if (txList && Array.isArray(w.transactions)) {
-                txList.innerHTML = w.transactions.length
-                    ? w.transactions
-                          .slice(0, 5)
-                          .map(
-                              (tx) =>
-                                  `<div class="flex justify-between"><span>${tx.description || tx.tx_type}</span><b class="${
-                                      tx.amount >= 0 ? "text-[#146345]" : "text-red-700"
-                                  }">${tx.amount >= 0 ? "+" : ""}${formatVND(tx.amount)}</b></div>`
-                          )
-                          .join("")
-                    : "<div>Chưa có biến động ví gần đây.</div>";
-            }
-        }
-
-        async function refreshEarningsAndWallet() {
-            try {
-                const [earn, wallet] = await Promise.all([
-                    apiFetch("/api/v1/driver/earnings"),
-                    apiFetch("/api/v1/wallet/me"),
-                ]);
-                if (earn) {
-                    const elNet = document.getElementById("driverNetEarningVal");
-                    const elCnt = document.getElementById("driverTripCountText");
-                    if (elNet) elNet.textContent = formatVND(earn.net_earnings);
-                    if (elCnt) elCnt.textContent = `${earn.trips_count ?? (earn.trips || []).length} chuyến hoàn tất`;
-                    const list = document.getElementById("driverEarningsList");
-                    if (list && Array.isArray(earn.trips) && earn.trips.length) {
-                        list.innerHTML = earn.trips
-                            .map(
-                                (t) => `
-                            <div class="p-4 flex items-center justify-between">
-                                <div>
-                                    <div class="font-bold text-[#243b30]">#${t.order_code} • Chuyến #${t.order_id}</div>
-                                    <div class="text-[#819087] mt-0.5">${t.settled_at || "Đã quyết toán"} • Quãng đường: ${t.distance_km ?? "—"} km • COD thu: ${formatVND(t.cod_collected || 0)}</div>
-                                </div>
-                                <div class="text-right">
-                                    <div class="font-extrabold text-sm text-[#146345]">+${formatVND(t.net_earning)}</div>
-                                    <span class="text-[10px] bg-emerald-50 text-[#146345] px-2 py-0.5 rounded font-semibold">DELIVERED</span>
-                                </div>
-                            </div>`
-                            )
-                            .join("");
-                    }
-                }
-                if (wallet) renderWalletSnapshot(wallet);
-            } catch {
-                // ignore offline demo mode
-            }
-        }
-
-        async function mutateWallet(kind) {
-            const amount = Number(document.getElementById("driverWalletAmount")?.value || 0);
-            if (!(amount > 0)) {
-                showToast("Nhập số tiền hợp lệ.", "warning");
-                return;
-            }
-            if (!getToken()) {
-                showToast("Đăng nhập tài xế trước khi thao tác ví.", "warning");
-                return;
-            }
-            try {
-                const res = await apiFetch(`/api/v1/wallet/${kind}`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ amount }),
-                });
-                if (res && res.wallet) renderWalletSnapshot(res.wallet);
-                showToast(kind === "topup" ? `✓ Đã nạp ${formatVND(amount)} vào ví tài xế!` : `✓ Đã rút ${formatVND(amount)}!`, "success");
-            } catch (err) {
-                showToast(err.message, "danger");
-            }
-        }
-
-        document.getElementById("driverWalletTopupBtn")?.addEventListener("click", () => mutateWallet("topup"));
-        document.getElementById("driverWalletWithdrawBtn")?.addEventListener("click", () => mutateWallet("withdraw"));
-        if (getToken()) refreshEarningsAndWallet();
-    }
-
-    document.addEventListener("DOMContentLoaded", function () {
-        initOrderBoardPage();
-        initDeliveryActivePage();
-        initEarningsPage();
-    });
-})();
+        await this.earnings();
+        View.toast("Đã cập nhật ví sandbox.");
+      });
+    };
+  }
+}
+document.addEventListener('DOMContentLoaded',()=>{const root=document.querySelector('[data-driver-view]');if(root)new DriverPortal(root).init();});

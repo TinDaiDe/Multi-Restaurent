@@ -6,6 +6,7 @@ Mô phỏng đồng thời 500 kết nối WebSocket thời gian thực và 500 
 Cách chạy độc lập:
     python scripts/load_test.py --ws 500 --http 500
 """
+
 import argparse
 import asyncio
 from decimal import Decimal
@@ -32,8 +33,29 @@ from sqlalchemy.pool import NullPool
 
 from app.model.customer import CartItem, Voucher  # noqa: F401
 from app.model.database import Base, SessionLocal, get_db
-from app.model.entities import Driver, FoodItem, Menu, Order, Restaurant, User, UserRole, UserStatus, Wallet, WalletOwner
-from app.model.operations import AuditLog, DriverLocationLog, DriverOffer, FeeSettings, LoginAttempt, OrderReview, RevokedToken, SystemConfig, UploadedFile  # noqa: F401
+from app.model.entities import (
+    Driver,
+    FoodItem,
+    Menu,
+    Order,
+    Restaurant,
+    User,
+    UserRole,
+    UserStatus,
+    Wallet,
+    WalletOwner,
+)
+from app.model.operations import (
+    AuditLog,
+    DriverLocationLog,
+    DriverOffer,
+    FeeSettings,
+    LoginAttempt,
+    OrderReview,
+    RevokedToken,
+    SystemConfig,
+    UploadedFile,
+)  # noqa: F401
 from app.services.auth import hash_password, issue_token
 from mainsever import app
 
@@ -41,12 +63,16 @@ from mainsever import app
 def _percentile(sorted_values: list[float], pct: float) -> float:
     if not sorted_values:
         return 0.0
-    idx = min(len(sorted_values) - 1, max(0, math.ceil((pct / 100.0) * len(sorted_values)) - 1))
+    idx = min(
+        len(sorted_values) - 1,
+        max(0, math.ceil((pct / 100.0) * len(sorted_values)) - 1),
+    )
     return round(sorted_values[idx], 2)
 
 
 def _setup_fast_sqlite_context():
     """Khởi tạo SQLite in-memory phục vụ Load Test độc lập khi chưa chạy PostgreSQL."""
+
     @compiles(JSONB, "sqlite")
     def _compile_jsonb_sqlite(_element, _compiler, **_kw):
         return "JSON"
@@ -59,7 +85,11 @@ def _setup_fast_sqlite_context():
         os.environ["AUTH_SECRET"] = "load-test-benchmark-secret-key-at-least-32-chars"
 
     saved_cols = []
-    for model_cls, col_name in ((Restaurant, "geom"), (Driver, "geom"), (Order, "delivery_geom")):
+    for model_cls, col_name in (
+        (Restaurant, "geom"),
+        (Driver, "geom"),
+        (Order, "delivery_geom"),
+    ):
         col = model_cls.__table__.c[col_name]
         saved_cols.append((col, col.type, col.computed))
         col.type = String()
@@ -99,7 +129,13 @@ def _setup_fast_sqlite_context():
         )
         db.add_all([owner, customer])
         db.flush()
-        db.add(Wallet(user_id=customer.id, owner_type=WalletOwner.CUSTOMER, balance=Decimal("100000000.00")))
+        db.add(
+            Wallet(
+                user_id=customer.id,
+                owner_type=WalletOwner.CUSTOMER,
+                balance=Decimal("100000000.00"),
+            )
+        )
         rest = Restaurant(
             owner_id=owner.id,
             name="Bếp Nhà LoadTest",
@@ -134,9 +170,14 @@ def _setup_fast_sqlite_context():
             yield db
 
     app.dependency_overrides[get_db] = override_get_db
+    import Routers.Restaurant as merchant_router
+
+    old_merchant_session = merchant_router.SessionLocal
+    merchant_router.SessionLocal = SessionTesting
 
     def cleanup():
         app.dependency_overrides.clear()
+        merchant_router.SessionLocal = old_merchant_session
         for col, col_type, comp in saved_cols:
             col.type = col_type
             col.computed = comp
@@ -148,6 +189,19 @@ def _setup_fast_sqlite_context():
 
 async def _run_websocket_load_async(connections: int = 500) -> dict:
     """Mở đồng thời N kết nối WebSocket thật tới /ws/restaurant/orders qua ASGI và kiểm tra PING/PONG."""
+    import Routers.Restaurant as merchant_router
+
+    with merchant_router.SessionLocal() as db:
+        merchant_id = db.scalar(
+            select(User.id)
+            .where(
+                User.role == UserRole.RESTAURANT_MANAGER,
+                User.status == UserStatus.ACTIVE,
+            )
+            .order_by(User.id)
+            .limit(1)
+        )
+        merchant_token = issue_token(merchant_id)
     latencies_ms: list[float] = []
     errors: list[str] = []
     ready_barrier = asyncio.Barrier(connections)
@@ -172,12 +226,23 @@ async def _run_websocket_load_async(connections: int = 500) -> dict:
         try:
             accept_msg = await asyncio.wait_for(out_q.get(), timeout=20)
             assert accept_msg["type"] == "websocket.accept"
+            await in_q.put(
+                {
+                    "type": "websocket.receive",
+                    "text": json.dumps({"token": merchant_token}),
+                }
+            )
             connected_msg = await asyncio.wait_for(out_q.get(), timeout=20)
             assert json.loads(connected_msg["text"])["event"] == "CONNECTED"
 
             await asyncio.wait_for(ready_barrier.wait(), timeout=25)
 
-            await in_q.put({"type": "websocket.receive", "text": json.dumps({"action": "PING", "client_ts": seq})})
+            await in_q.put(
+                {
+                    "type": "websocket.receive",
+                    "text": json.dumps({"action": "PING", "client_ts": seq}),
+                }
+            )
             pong_msg = await asyncio.wait_for(out_q.get(), timeout=20)
             assert json.loads(pong_msg["text"])["event"] == "PONG"
             latencies_ms.append((time.perf_counter() - start) * 1000.0)
@@ -228,7 +293,10 @@ async def _run_http_load_async(
     if cart_toppings:
         cart_body["selected_toppings"] = cart_toppings
 
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+
         async def _single_http(seq: int) -> None:
             async with sem:
                 start = time.perf_counter()
@@ -292,7 +360,10 @@ def _discover_postgres_target() -> tuple[str, int, list[dict]]:
     """Tự động tìm khách hàng và món ăn khả dụng thực tế trong DB để test tải."""
     with SessionLocal() as db:
         customer_id = db.scalar(
-            select(User.id).where(User.role == UserRole.CUSTOMER, User.status == UserStatus.ACTIVE).order_by(User.id).limit(1)
+            select(User.id)
+            .where(User.role == UserRole.CUSTOMER, User.status == UserStatus.ACTIVE)
+            .order_by(User.id)
+            .limit(1)
         )
         dish = db.scalar(
             select(FoodItem)
@@ -309,7 +380,9 @@ def _discover_postgres_target() -> tuple[str, int, list[dict]]:
             .limit(1)
         )
         if customer_id is None or dish is None:
-            raise RuntimeError("Không tìm thấy customer/food_item khả dụng trong PostgreSQL.")
+            raise RuntimeError(
+                "Không tìm thấy customer/food_item khả dụng trong PostgreSQL."
+            )
         toppings: list[dict] = []
         for grp in (dish.options_schema or {}).get("groups", []):
             min_sel = grp.get("min_select", 1 if grp.get("required") else 0)
@@ -318,7 +391,9 @@ def _discover_postgres_target() -> tuple[str, int, list[dict]]:
         return issue_token(int(customer_id)), int(dish.id), toppings
 
 
-async def run_load_benchmark_async(ws_connections: int = 500, http_requests: int = 500, concurrency: int = 50) -> dict:
+async def run_load_benchmark_async(
+    ws_connections: int = 500, http_requests: int = 500, concurrency: int = 50
+) -> dict:
     cleanup = None
     token = None
     dish_id = 1
@@ -352,20 +427,39 @@ async def run_load_benchmark_async(ws_connections: int = 500, http_requests: int
             os.environ["AUTH_SECRET"] = prev_secret
 
 
-def run_load_benchmark(ws_connections: int = 500, http_requests: int = 500, concurrency: int = 50) -> dict:
+def run_load_benchmark(
+    ws_connections: int = 500, http_requests: int = 500, concurrency: int = 50
+) -> dict:
     return asyncio.run(
-        run_load_benchmark_async(ws_connections=ws_connections, http_requests=http_requests, concurrency=concurrency)
+        run_load_benchmark_async(
+            ws_connections=ws_connections,
+            http_requests=http_requests,
+            concurrency=concurrency,
+        )
     )
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Multi-Restaurant Load Testing Benchmark")
-    parser.add_argument("--ws", type=int, default=500, help="Số kết nối WebSocket đồng thời (mặc định 500)")
-    parser.add_argument("--http", type=int, default=500, help="Số HTTP requests mô phỏng (mặc định 500)")
-    parser.add_argument("--concurrency", type=int, default=50, help="Số worker song song cho HTTP")
+    parser = argparse.ArgumentParser(
+        description="Multi-Restaurant Load Testing Benchmark"
+    )
+    parser.add_argument(
+        "--ws",
+        type=int,
+        default=500,
+        help="Số kết nối WebSocket đồng thời (mặc định 500)",
+    )
+    parser.add_argument(
+        "--http", type=int, default=500, help="Số HTTP requests mô phỏng (mặc định 500)"
+    )
+    parser.add_argument(
+        "--concurrency", type=int, default=50, help="Số worker song song cho HTTP"
+    )
     args = parser.parse_args()
 
-    results = run_load_benchmark(ws_connections=args.ws, http_requests=args.http, concurrency=args.concurrency)
+    results = run_load_benchmark(
+        ws_connections=args.ws, http_requests=args.http, concurrency=args.concurrency
+    )
     print("=== KẾT QUẢ LOAD TEST (STT 42 & STT 45) ===")
     print("WebSocket:", results["websocket"])
     print("HTTP API :", results["http"])

@@ -8,6 +8,7 @@ Cách sử dụng:
     python migrations/run_migration.py --down     # Rollback / Xóa bảng
     python migrations/run_migration.py --status   # Kiểm tra trạng thái các bảng
 """
+
 import argparse
 from pathlib import Path
 import sys
@@ -24,7 +25,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.model.database import get_engine
-
 
 MIGRATION_DIR = Path(__file__).resolve().parent
 
@@ -54,14 +54,26 @@ def run_up():
     print(f" Target DB: {get_engine().url.render_as_string(hide_password=True)}")
     print("=" * 60)
     engine = get_engine()
-    
+
     if engine.dialect.name != "postgresql":
-        print("[Error] Dự án cần PostgreSQL + PostGIS; SQLite không hỗ trợ Geometry/JSONB.")
+        print(
+            "[Error] Dự án cần PostgreSQL + PostGIS; SQLite không hỗ trợ Geometry/JSONB."
+        )
         return False
-    for filename in ("001_initial_core_entities.sql", "002_seed_sample_data.sql",
-                     "003_transaction_and_wallet_entities.sql", "004_customer_api.sql",
-                     "006_driver_admin_api.sql", "007_auth_and_merchant_api.sql",
-                     "009_gps_tracking_and_dispatch_config.sql", "010_complete_features.sql"):
+    for filename in (
+        "001_initial_core_entities.sql",
+        "002_seed_sample_data.sql",
+        "003_transaction_and_wallet_entities.sql",
+        "004_customer_api.sql",
+        "006_driver_admin_api.sql",
+        "007_auth_and_merchant_api.sql",
+        "009_gps_tracking_and_dispatch_config.sql",
+        "010_complete_features.sql",
+        "011_ui_integration.sql",
+        "012_dispatch_generations.sql",
+        "013_maps_and_delivery_demo.sql",
+        "014_driver_demo_orphan.sql",
+    ):
         if not execute_sql_file(engine, MIGRATION_DIR / filename):
             return False
     return True
@@ -75,8 +87,16 @@ def run_customer():
 def run_operations():
     """Nâng cấp API tài xế/admin/auth/merchant trên database đã có 001–004."""
     engine = get_engine()
-    for filename in ("006_driver_admin_api.sql", "007_auth_and_merchant_api.sql",
-                     "009_gps_tracking_and_dispatch_config.sql", "010_complete_features.sql"):
+    for filename in (
+        "006_driver_admin_api.sql",
+        "007_auth_and_merchant_api.sql",
+        "009_gps_tracking_and_dispatch_config.sql",
+        "010_complete_features.sql",
+        "011_ui_integration.sql",
+        "012_dispatch_generations.sql",
+        "013_maps_and_delivery_demo.sql",
+        "014_driver_demo_orphan.sql",
+    ):
         if not execute_sql_file(engine, MIGRATION_DIR / filename):
             return False
     return True
@@ -87,10 +107,20 @@ def run_seed():
     print(" NẠP DỮ LIỆU MẪU (SEEDING SAMPLE DATA)")
     print("=" * 60)
     engine = get_engine()
-    for filename in ("002_seed_sample_data.sql", "003_transaction_and_wallet_entities.sql",
-                     "004_customer_api.sql", "006_driver_admin_api.sql",
-                     "007_auth_and_merchant_api.sql", "009_gps_tracking_and_dispatch_config.sql",
-                     "010_complete_features.sql", "005_customer_demo_voucher.sql"):
+    for filename in (
+        "002_seed_sample_data.sql",
+        "003_transaction_and_wallet_entities.sql",
+        "004_customer_api.sql",
+        "006_driver_admin_api.sql",
+        "007_auth_and_merchant_api.sql",
+        "009_gps_tracking_and_dispatch_config.sql",
+        "010_complete_features.sql",
+        "011_ui_integration.sql",
+        "012_dispatch_generations.sql",
+        "013_maps_and_delivery_demo.sql",
+        "014_driver_demo_orphan.sql",
+        "005_customer_demo_voucher.sql",
+    ):
         if not execute_sql_file(engine, MIGRATION_DIR / filename):
             return False
     return True
@@ -100,7 +130,9 @@ def run_seed_full():
     """Nạp dữ liệu mẫu đầy đủ STT 21 (10 khách hàng, 3 nhà hàng, 5 tài xế, 50 món ăn)."""
     if not run_seed():
         return False
-    return execute_sql_file(get_engine(), MIGRATION_DIR / "008_seed_full_sample_data.sql")
+    return execute_sql_file(
+        get_engine(), MIGRATION_DIR / "008_seed_full_sample_data.sql"
+    )
 
 
 def run_down():
@@ -125,6 +157,7 @@ def check_status():
         inspector = inspect(engine)
         existing_tables = inspector.get_table_names()
         expected_tables = [
+            "payment_intents",
             "order_reviews",
             "login_attempts",
             "driver_location_logs",
@@ -153,7 +186,9 @@ def check_status():
         for t in existing_tables:
             print(f"  - {t}")
 
-        print(f"\nKiểm tra toàn bộ {len(expected_tables)} bảng thực thể lõi & giao dịch:")
+        print(
+            f"\nKiểm tra toàn bộ {len(expected_tables)} bảng thực thể lõi & giao dịch:"
+        )
         all_present = True
         for t in expected_tables:
             present = t in existing_tables
@@ -163,9 +198,13 @@ def check_status():
                 all_present = False
 
         if all_present:
-            print(f"\n>> Toàn bộ {len(expected_tables)} bảng thực thể lõi & giao dịch vận hành đã sẵn sàng!")
+            print(
+                f"\n>> Toàn bộ {len(expected_tables)} bảng thực thể lõi & giao dịch vận hành đã sẵn sàng!"
+            )
         else:
-            print("\n>> Cần chạy --up cho DB mới --customer cho DB đã có 001–003, rồi --operations.")
+            print(
+                "\n>> Cần chạy --up cho DB mới --customer cho DB đã có 001–003, rồi --operations."
+            )
         return all_present
     except Exception as exc:
         print(f"[Error] Không thể kết nối cơ sở dữ liệu: {exc}")
@@ -173,19 +212,52 @@ def check_status():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Multi-Restaurant PostgreSQL/PostGIS Migration")
+    parser = argparse.ArgumentParser(
+        description="Multi-Restaurant PostgreSQL/PostGIS Migration"
+    )
     actions = parser.add_mutually_exclusive_group()
+    actions.add_argument(
+        "--audit",
+        action="store_true",
+        help="Nâng cấp 012–014 cho DB đã có 011",
+    )
     actions.add_argument("--up", action="store_true", help="Chạy migration tạo bảng")
-    actions.add_argument("--customer", action="store_true", help="Chỉ thêm migration 004 cho DB đã có")
-    actions.add_argument("--operations", action="store_true", help="Thêm migration 006 cho tài xế/admin (DB đã có 004)")
-    actions.add_argument("--seed", action="store_true", help="Chạy seed nạp dữ liệu mẫu")
-    actions.add_argument("--seed-full", action="store_true", help="Nạp dữ liệu mẫu đầy đủ (10 khách, 3 quán, 5 tài xế, 50 món)")
+    actions.add_argument(
+        "--customer", action="store_true", help="Chỉ thêm migration 004 cho DB đã có"
+    )
+    actions.add_argument(
+        "--operations",
+        action="store_true",
+        help="Thêm migration 006 cho tài xế/admin (DB đã có 004)",
+    )
+    actions.add_argument(
+        "--seed", action="store_true", help="Chạy seed nạp dữ liệu mẫu"
+    )
+    actions.add_argument(
+        "--seed-full",
+        action="store_true",
+        help="Nạp dữ liệu mẫu đầy đủ (10 khách, 3 quán, 5 tài xế, 50 món)",
+    )
     actions.add_argument("--down", action="store_true", help="Rollback xóa bảng")
-    actions.add_argument("--status", action="store_true", help="Kiểm tra trạng thái bảng")
+    actions.add_argument(
+        "--status", action="store_true", help="Kiểm tra trạng thái bảng"
+    )
 
     args = parser.parse_args()
 
-    if args.up:
+    if args.audit:
+        return (
+            execute_sql_file(
+                get_engine(), MIGRATION_DIR / "012_dispatch_generations.sql"
+            )
+            and execute_sql_file(
+                get_engine(), MIGRATION_DIR / "013_maps_and_delivery_demo.sql"
+            )
+            and execute_sql_file(
+                get_engine(), MIGRATION_DIR / "014_driver_demo_orphan.sql"
+            )
+        )
+    elif args.up:
         return run_up()
     elif args.customer:
         return run_customer()

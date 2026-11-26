@@ -1,3 +1,5 @@
+> Tài liệu nền của các đợt trước. Danh sách API/nút và thay đổi mới nhất ngày 25/11/2026 nằm trong [API_UI_ACTIONS.md](API_UI_ACTIONS.md) và [API_AUDIT_VI.md](API_AUDIT_VI.md); dùng hợp đồng hiện hành khi có khác biệt.
+
 # API tài xế và quản trị viên (33–48)
 
 Bản này bổ sung đủ 16 API yêu cầu, cộng một endpoint đọc ảnh giao hàng có kiểm tra quyền. Tất cả thao tác đọc/ghi dùng chung PostgreSQL/PostGIS với API khách hàng, không dùng mảng dữ liệu mô phỏng.
@@ -26,7 +28,7 @@ Header: `Authorization: Bearer <token>`. Vai trò lấy từ database ở mỗi 
 
 ## Thử luồng giao hàng ngay
 
-`driver=3` trong dữ liệu seed cũ đã được gán hai đơn demo, vì vậy không dùng tài khoản đó để thử nhận một cuốc mới. Có thể tạo tài xế và cuốc riêng bằng helper dành cho phát triển:
+Bản r3 sửa dữ liệu mẫu: database tạo mới không tự gán đơn cho tài xế demo. Database cũ chạy `python migrations/run_migration.py --audit` để áp dụng 014: chỉ sửa đơn mẫu ORD-2026-087 bị gắn tài xế nhưng thiếu phiên, đưa về chờ điều phối; giữ các chuyến hợp lệ và thanh toán/số dư. Không cần tạo tài xế khác để né lỗi. Helper dưới đây vẫn dùng được khi muốn có bộ dữ liệu thử riêng:
 
 ```bash
 python scripts/create_delivery_demo.py
@@ -84,7 +86,9 @@ Response `{action,trip,idempotent}` khi ACCEPT; `{action,order_id,idempotent}` k
 
 ## 36 — GET `/api/v1/driver/orders/current`
 
-Trả `{driver,trip,offers}`. `trip=null` khi không có chuyến; có chuyến thì `offers=[]`. API GET này chỉ đọc, không gia hạn hay tạo lời mời.
+Trả `{driver,trip,offers}`. `trip=null` khi không có chuyến; có chuyến thì `offers=[]`. API GET này chỉ đọc, không gia hạn hay tạo lời mời. Chỉ trả chuyến khi Order và Delivery cùng tài xế, đơn chưa kết thúc, Delivery còn hoạt động/chưa quyết toán. Dữ liệu gắn tài xế nhưng thiếu/sai phiên xuất hiện ở `driver.assignment_issues`, không bị giả thành một chuyến ASSIGNED. Hệ thống chặn nhận thêm khi tồn tại phân công cần kiểm tra.
+
+Offer/trip bổ sung `platform_commission`, `driver_bonus`, `estimated_net_earning`, `delivery_distance_km`; offer có `payment_method/payment_status`. `cod_amount_due=0` ở đơn trả trước nghĩa là không thu thêm từ khách, không phải cước/thu nhập bằng 0. Thu nhập hiển thị theo snapshot đã chốt khi nhận cuốc. Bố cục hai trang nhận/đang giao thống nhất 3/7, chọn offer chỉ xem trước; nhận và hoàn tất dùng API hiện có, không tự nhận chuyến kế tiếp.
 
 `trip` chứa điểm lấy (tên quán/địa chỉ/tọa độ/điện thoại), điểm giao (địa chỉ/tọa độ/tên/điện thoại khách), món, ghi chú, trạng thái thanh toán, `cod_amount_due`, phí giao, hoa hồng, thu nhập ròng và URL ảnh nếu có. Chỉ thấy chuyến của tài xế hiện tại. Đơn kết thúc không còn xuất hiện ở current; lịch sử giao thành công nằm trong earnings.
 

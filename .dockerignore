@@ -1,0 +1,12 @@
+.env
+.venv
+venv
+.git
+.pytest_cache
+__pycache__
+*.pyc
+node_modules
+uploads
+delivery_proofs
+Resource/uploads
+Resource/delivery_proofs

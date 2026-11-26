@@ -1,4 +1,5 @@
 """Tests for Auth & Common APIs (STT 17–21), Merchant APIs (STT 22–32), and full 48-API coverage."""
+
 from decimal import Decimal
 from io import BytesIO
 
@@ -7,7 +8,15 @@ from PIL import Image
 import pytest
 from sqlalchemy import select
 
-from app.model.entities import FoodItem, Order, OrderStatus, PaymentStatus, Restaurant, User, Wallet
+from app.model.entities import (
+    FoodItem,
+    Order,
+    OrderStatus,
+    PaymentStatus,
+    Restaurant,
+    User,
+    Wallet,
+)
 from app.services import auth, proofs
 from app.services.auth import issue_token
 from mainsever import app
@@ -41,7 +50,9 @@ def test_all_48_excel_api_routes_registered_in_fastapi():
     for path, methods_dict in openapi_paths.items():
         for m in methods_dict.keys():
             http_routes.add((m.upper(), path))
-    for route in list(getattr(app, "routes", [])) + list(getattr(app.router, "routes", [])):
+    for route in list(getattr(app, "routes", [])) + list(
+        getattr(app.router, "routes", [])
+    ):
         path = getattr(route, "path", "") or getattr(route, "path_format", "")
         methods = getattr(route, "methods", None)
         if methods:
@@ -118,7 +129,9 @@ def test_all_48_excel_api_routes_registered_in_fastapi():
 
 
 def test_password_hashing_and_token_revocation_unit(monkeypatch, tmp_path):
-    monkeypatch.setenv("AUTH_SECRET", "unit-test-secret-key-at-least-32-characters-long")
+    monkeypatch.setenv(
+        "AUTH_SECRET", "unit-test-secret-key-at-least-32-characters-long"
+    )
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
 
     hashed = auth.hash_password("MatKhauAnToan123")
@@ -128,7 +141,9 @@ def test_password_hashing_and_token_revocation_unit(monkeypatch, tmp_path):
 
     pair = auth.issue_token_pair(10)
     assert auth.token_user_id(pair["access_token"]) == 10
-    refresh_decoded = auth.decode_signed_token(pair["refresh_token"], allowed_purposes={"refresh-token-v1"})
+    refresh_decoded = auth.decode_signed_token(
+        pair["refresh_token"], allowed_purposes={"refresh-token-v1"}
+    )
     assert refresh_decoded["sub"] == 10
 
     auth.revoke_token(None, pair["access_token"])
@@ -150,7 +165,13 @@ def test_auth_and_merchant_http_endpoints_end_to_end_sqlite(monkeypatch, tmp_pat
     from app.model.customer import CartItem, Voucher  # noqa: F401
     from app.model.database import Base, get_db
     from app.model.entities import Driver
-    from app.model.operations import AuditLog, DriverOffer, FeeSettings, RevokedToken, UploadedFile  # noqa: F401
+    from app.model.operations import (
+        AuditLog,
+        DriverOffer,
+        FeeSettings,
+        RevokedToken,
+        UploadedFile,
+    )  # noqa: F401
 
     @compiles(JSONB, "sqlite")
     def _compile_jsonb_sqlite(_element, _compiler, **_kw):
@@ -165,7 +186,11 @@ def test_auth_and_merchant_http_endpoints_end_to_end_sqlite(monkeypatch, tmp_pat
 
     # Tạm thay Geometry(Computed) bằng String cho SQLite in-memory
     saved_cols = []
-    for model_cls, col_name in ((Restaurant, "geom"), (Driver, "geom"), (Order, "delivery_geom")):
+    for model_cls, col_name in (
+        (Restaurant, "geom"),
+        (Driver, "geom"),
+        (Order, "delivery_geom"),
+    ):
         col = model_cls.__table__.c[col_name]
         saved_cols.append((col, col.type, col.computed))
         col.type = String()
@@ -178,7 +203,9 @@ def test_auth_and_merchant_http_endpoints_end_to_end_sqlite(monkeypatch, tmp_pat
     )
     try:
         Base.metadata.create_all(bind=sqlite_engine)
-        SessionTesting = sessionmaker(autocommit=False, autoflush=False, bind=sqlite_engine)
+        SessionTesting = sessionmaker(
+            autocommit=False, autoflush=False, bind=sqlite_engine
+        )
         with SessionTesting() as init_db:
             init_db.add(FeeSettings(id=1))
             init_db.commit()
@@ -205,6 +232,15 @@ def test_auth_and_merchant_http_endpoints_end_to_end_sqlite(monkeypatch, tmp_pat
                 },
             )
             assert r_reg.status_code == 201, r_reg.text
+
+            assert r_reg.json()["user"]["status"] == "PENDING_APPROVAL"
+            with SessionTesting() as db:
+                from app.model.entities import UserStatus
+
+                user = db.get(User, r_reg.json()["user"]["id"])
+                user.status, user.is_verified = UserStatus.ACTIVE, True
+                user.restaurant.is_active = user.restaurant.is_open = True
+                db.commit()
 
             # 2. STT 18: Login (Form-urlencoded & JSON)
             r_login = c.post(
@@ -251,17 +287,24 @@ def test_auth_and_merchant_http_endpoints_end_to_end_sqlite(monkeypatch, tmp_pat
             assert r_dish.status_code == 201, r_dish.text
             dish_id = r_dish.json()["dish"]["id"]
             assert c.get(MERCHANT + "/dishes").json()["total"] == 1
-            assert c.put(MERCHANT + f"/dishes/{dish_id}", json={"price": 99000}).json()["dish"]["price"] == 99000
             assert (
-                c.patch(MERCHANT + f"/dishes/{dish_id}/availability", json={"is_available": False}).json()[
-                    "is_available"
-                ]
+                c.put(MERCHANT + f"/dishes/{dish_id}", json={"price": 99000}).json()[
+                    "dish"
+                ]["price"]
+                == 99000
+            )
+            assert (
+                c.patch(
+                    MERCHANT + f"/dishes/{dish_id}/availability",
+                    json={"is_available": False},
+                ).json()["is_available"]
                 is False
             )
             assert (
-                c.patch(MERCHANT + f"/dishes/{dish_id}/availability", json={"is_available": True}).json()[
-                    "is_available"
-                ]
+                c.patch(
+                    MERCHANT + f"/dishes/{dish_id}/availability",
+                    json={"is_available": True},
+                ).json()["is_available"]
                 is True
             )
 
@@ -269,9 +312,16 @@ def test_auth_and_merchant_http_endpoints_end_to_end_sqlite(monkeypatch, tmp_pat
             assert c.get(MERCHANT + "/profile").status_code == 200
             r_prof = c.put(
                 MERCHANT + "/profile",
-                json={"name": "Bếp Nhà Test Flagship", "open_time": "06:00", "close_time": "22:00"},
+                json={
+                    "name": "Bếp Nhà Test Flagship",
+                    "open_time": "06:00",
+                    "close_time": "22:00",
+                },
             )
-            assert r_prof.status_code == 200 and r_prof.json()["profile"]["name"] == "Bếp Nhà Test Flagship"
+            assert (
+                r_prof.status_code == 200
+                and r_prof.json()["profile"]["name"] == "Bếp Nhà Test Flagship"
+            )
 
             # 8. STT 17: Register Customer & Place Order -> STT 22–24 Merchant Order Handling -> STT 32 Revenue
             r_cust = c.post(
@@ -294,7 +344,9 @@ def test_auth_and_merchant_http_endpoints_end_to_end_sqlite(monkeypatch, tmp_pat
                     json={
                         "dish_id": dish_id,
                         "quantity": 2,
-                        "selected_toppings": [{"group": "Topping thêm", "option": "Thêm bò viên"}],
+                        "selected_toppings": [
+                            {"group": "Topping thêm", "option": "Thêm bò viên"}
+                        ],
                     },
                 ).status_code
                 == 201
@@ -316,9 +368,16 @@ def test_auth_and_merchant_http_endpoints_end_to_end_sqlite(monkeypatch, tmp_pat
             # Switch back to Merchant
             c.headers["Authorization"] = f"Bearer {access_token}"
             orders_list = c.get(MERCHANT + "/orders").json()
-            assert orders_list["total"] == 1 and orders_list["orders"][0]["id"] == order_id
+            assert (
+                orders_list["total"] == 1 and orders_list["orders"][0]["id"] == order_id
+            )
 
-            assert c.patch(MERCHANT + f"/orders/{order_id}/status", json={"status": "ACCEPTED"}).status_code == 200
+            assert (
+                c.patch(
+                    MERCHANT + f"/orders/{order_id}/status", json={"status": "ACCEPTED"}
+                ).status_code
+                == 200
+            )
             assert c.post(MERCHANT + f"/orders/{order_id}/ready").status_code == 200
             assert c.get(MERCHANT + "/analytics/revenue").status_code == 200
             assert c.delete(MERCHANT + f"/dishes/{dish_id}").status_code == 200
@@ -384,7 +443,10 @@ def test_auth_register_login_refresh_logout_and_common_upload(client):
     assert refreshed.status_code == 200, refreshed.text
     new_access = refreshed.json()["access_token"]
     # Old refresh token cannot be reused
-    assert client.post(AUTH + "/refresh", json={"refresh_token": refresh_tok}).status_code == 401
+    assert (
+        client.post(AUTH + "/refresh", json={"refresh_token": refresh_tok}).status_code
+        == 401
+    )
 
     # Common upload using new_access
     client.headers["Authorization"] = f"Bearer {new_access}"
@@ -396,7 +458,10 @@ def test_auth_register_login_refresh_logout_and_common_upload(client):
     assert up.status_code == 201, up.text
     file_url = up.json()["url"]
     assert client.get(file_url).status_code == 200
-    assert client.put(CUSTOMER + "/profile", json={"avatar_url": file_url}).status_code == 200
+    assert (
+        client.put(CUSTOMER + "/profile", json={"avatar_url": file_url}).status_code
+        == 200
+    )
 
     # Logout invalidates access token
     assert client.post(AUTH + "/logout").status_code == 200
@@ -406,7 +471,10 @@ def test_auth_register_login_refresh_logout_and_common_upload(client):
 def test_merchant_crud_and_full_order_lifecycle_with_db(client):
     # 1. Merchant manages categories & dishes in PostgreSQL
     as_user(client, 2)  # Chủ quán Bếp Nhà
-    cat_resp = client.post(MERCHANT + "/categories", json={"name": "Món Tráng Miệng Mới", "description": "Chè & Bánh"})
+    cat_resp = client.post(
+        MERCHANT + "/categories",
+        json={"name": "Món Tráng Miệng Mới", "description": "Chè & Bánh"},
+    )
     assert cat_resp.status_code == 201, cat_resp.text
     cats = client.get(MERCHANT + "/categories").json()
     assert any(c["name"] == "Món Tráng Miệng Mới" for c in cats["categories"])
@@ -425,30 +493,58 @@ def test_merchant_crud_and_full_order_lifecycle_with_db(client):
     dish_id = dish_resp.json()["dish"]["id"]
 
     # Update dish & toggle availability
-    assert client.put(MERCHANT + f"/dishes/{dish_id}", json={"price": 28000}).status_code == 200
-    assert client.patch(MERCHANT + f"/dishes/{dish_id}/availability", json={"is_available": False}).status_code == 200
+    assert (
+        client.put(MERCHANT + f"/dishes/{dish_id}", json={"price": 28000}).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            MERCHANT + f"/dishes/{dish_id}/availability", json={"is_available": False}
+        ).status_code
+        == 200
+    )
 
     # Customer immediately sees dish unavailable in DB
     as_user(client, 4)
-    assert client.post(CUSTOMER + "/cart/items", json={"dish_id": dish_id, "quantity": 1}).status_code == 409
+    assert (
+        client.post(
+            CUSTOMER + "/cart/items", json={"dish_id": dish_id, "quantity": 1}
+        ).status_code
+        == 409
+    )
 
     # Merchant re-enables dish
     as_user(client, 2)
-    assert client.patch(MERCHANT + f"/dishes/{dish_id}/availability", json={"is_available": True}).status_code == 200
+    assert (
+        client.patch(
+            MERCHANT + f"/dishes/{dish_id}/availability", json={"is_available": True}
+        ).status_code
+        == 200
+    )
 
     # 2. Customer adds dish to cart and checks out with WALLET payment
     as_user(client, 4)
     assert (
         client.post(
             CUSTOMER + "/cart/items",
-            json={"dish_id": dish_id, "quantity": 2, "selected_toppings": [{"group": "Topping thêm", "option": "Thêm trân châu"}]},
+            json={
+                "dish_id": dish_id,
+                "quantity": 2,
+                "selected_toppings": [
+                    {"group": "Topping thêm", "option": "Thêm trân châu"}
+                ],
+            },
         ).status_code
         == 201
     )
     order_resp = client.post(
         CUSTOMER + "/orders",
         json={
-            "delivery_address": {"address": "124 Nguyễn Thị Minh Khai, Quận 3", "latitude": 10.778921, "longitude": 106.691405},
+            "delivery_address": {
+                "address": "124 Nguyễn Thị Minh Khai, Quận 3",
+                "latitude": 10.778921,
+                "longitude": 106.691405,
+            },
             "payment_method": "WALLET",
             "payment_token": "WALLET_CONFIRM",
         },
@@ -461,14 +557,24 @@ def test_merchant_crud_and_full_order_lifecycle_with_db(client):
     as_user(client, 2)
     live = client.get(MERCHANT + "/orders?status=PENDING_CONFIRMATION").json()
     assert order_id in [o["id"] for o in live["orders"]]
-    assert client.patch(MERCHANT + f"/orders/{order_id}/status", json={"status": "ACCEPTED"}).status_code == 200
+    assert (
+        client.patch(
+            MERCHANT + f"/orders/{order_id}/status", json={"status": "ACCEPTED"}
+        ).status_code
+        == 200
+    )
     assert client.post(MERCHANT + f"/orders/{order_id}/ready").status_code == 200
     with client.db_factory() as db:
         assert db.get(Order, order_id).status == OrderStatus.READY_FOR_PICKUP
 
     # 4. Merchant profile update & revenue analytics
-    prof = client.put(MERCHANT + "/profile", json={"prep_time_minutes": 12, "open_time": "06:30"}).json()
-    assert prof["profile"]["prep_time_minutes"] == 12 and prof["profile"]["open_time"] == "06:30"
+    prof = client.put(
+        MERCHANT + "/profile", json={"prep_time_minutes": 12, "open_time": "06:30"}
+    ).json()
+    assert (
+        prof["profile"]["prep_time_minutes"] == 12
+        and prof["profile"]["open_time"] == "06:30"
+    )
     rev = client.get(MERCHANT + "/analytics/revenue").json()
     assert rev["ok"] is True and rev["orders_count"] >= 1
 
@@ -485,14 +591,22 @@ def test_merchant_reject_prepaid_order_refunds_customer_wallet(client):
     assert (
         client.post(
             CUSTOMER + "/cart/items",
-            json={"dish_id": 1, "quantity": 1, "selected_toppings": [{"group": "Khẩu phần", "option": "Vừa"}]},
+            json={
+                "dish_id": 1,
+                "quantity": 1,
+                "selected_toppings": [{"group": "Khẩu phần", "option": "Vừa"}],
+            },
         ).status_code
         == 201
     )
     created = client.post(
         CUSTOMER + "/orders",
         json={
-            "delivery_address": {"address": "124 Nguyễn Thị Minh Khai, Quận 3", "latitude": 10.778921, "longitude": 106.691405},
+            "delivery_address": {
+                "address": "124 Nguyễn Thị Minh Khai, Quận 3",
+                "latitude": 10.778921,
+                "longitude": 106.691405,
+            },
             "payment_method": "WALLET",
             "payment_token": "WALLET_CONFIRM",
         },

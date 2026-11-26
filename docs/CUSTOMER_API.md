@@ -1,3 +1,5 @@
+> Tài liệu nền của các đợt trước. Danh sách API/nút và thay đổi mới nhất ngày 25/11/2026 nằm trong [API_UI_ACTIONS.md](API_UI_ACTIONS.md) và [API_AUDIT_VI.md](API_AUDIT_VI.md); dùng hợp đồng hiện hành khi có khác biệt.
+
 # API khách hàng
 
 Base URL: `http://127.0.0.1:8000`. Swagger ở `/docs`. Tiền tệ VND; các trường số tiền là số JSON. Tọa độ dùng độ thập phân WGS84, thời gian ISO 8601 có múi giờ.

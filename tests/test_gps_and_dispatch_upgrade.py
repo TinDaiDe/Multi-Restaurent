@@ -1,6 +1,7 @@
 """Comprehensive SQLite regression tests for GPS logging, PostGIS spatial dispatch,
 realtime WebSockets (/ws/driver/live, /ws/orders/{id}/tracking, /ws/admin/dispatch-map),
 route history RBAC, COD R_saved preservation, and Leaflet map UI markers."""
+
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -52,7 +53,6 @@ from app.services.auth import hash_password, issue_token
 from mainsever import app
 from Routers import AdminAPI, CustomerAPI, DriverAPI
 
-
 SYSTEM_CONFIG_SEED = [
     ("MAX_DISPATCH_RADIUS_KM", "3.0", "km", "Bán kính quét tài xế chuẩn"),
     ("FALLBACK_DISPATCH_RADIUS_KM", "5.0", "km", "Bán kính mở rộng dự phòng"),
@@ -78,7 +78,11 @@ def gps_test_harness(monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
 
     saved_cols = []
-    for model_cls, col_name in ((Restaurant, "geom"), (Driver, "geom"), (Order, "delivery_geom")):
+    for model_cls, col_name in (
+        (Restaurant, "geom"),
+        (Driver, "geom"),
+        (Order, "delivery_geom"),
+    ):
         col = model_cls.__table__.c[col_name]
         saved_cols.append((col, col.type, col.computed))
         col.type = String()
@@ -92,7 +96,9 @@ def gps_test_harness(monkeypatch, tmp_path):
 
     try:
         Base.metadata.create_all(bind=sqlite_engine)
-        SessionTesting = sessionmaker(autocommit=False, autoflush=False, bind=sqlite_engine)
+        SessionTesting = sessionmaker(
+            autocommit=False, autoflush=False, bind=sqlite_engine
+        )
 
         with SessionTesting() as db:
             db.add(FeeSettings(id=1))
@@ -187,7 +193,9 @@ def _seed_actors_and_restaurant(db):
     db.add(restaurant)
     db.flush()
 
-    menu = Menu(restaurant_id=restaurant.id, name="Món chính", display_order=1, is_active=True)
+    menu = Menu(
+        restaurant_id=restaurant.id, name="Món chính", display_order=1, is_active=True
+    )
     db.add(menu)
     db.flush()
 
@@ -376,7 +384,11 @@ def test_driver_location_logging_telemetry_and_anomaly_flag(monkeypatch, tmp_pat
         assert b1["gps_telemetry"]["is_anomaly"] is False
 
         # Accept the offered order so subsequent GPS updates compute geofence + ETA + order_id logs
-        r_acc = client.post(f"/api/v1/driver/orders/{order_id}/response", headers=hdr_drv, json={"action": "ACCEPT"})
+        r_acc = client.post(
+            f"/api/v1/driver/orders/{order_id}/response",
+            headers=hdr_drv,
+            json={"action": "ACCEPT"},
+        )
         assert r_acc.status_code == 200, r_acc.text
 
         r2 = client.post(
@@ -514,14 +526,47 @@ def test_route_history_rbac_and_terminal_privacy(monkeypatch, tmp_path):
         hdr_other = _auth(other_cust_id)
         hdr_admin = _auth(admin_id)
 
-        client.post("/api/v1/driver/location", headers=hdr_drv_a, json={"latitude": 10.7330, "longitude": 106.7000})
-        assert client.post(f"/api/v1/driver/orders/{order_id}/response", headers=hdr_drv_a, json={"action": "ACCEPT"}).status_code == 200
-        assert client.patch(f"/api/v1/driver/orders/{order_id}/step", headers=hdr_drv_a, json={"step": "ARRIVED_AT_STORE"}).status_code == 200
-        assert client.patch(f"/api/v1/driver/orders/{order_id}/step", headers=hdr_drv_a, json={"step": "PICKED_UP"}).status_code == 200
+        client.post(
+            "/api/v1/driver/location",
+            headers=hdr_drv_a,
+            json={"latitude": 10.7330, "longitude": 106.7000},
+        )
+        assert (
+            client.post(
+                f"/api/v1/driver/orders/{order_id}/response",
+                headers=hdr_drv_a,
+                json={"action": "ACCEPT"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.patch(
+                f"/api/v1/driver/orders/{order_id}/step",
+                headers=hdr_drv_a,
+                json={"step": "ARRIVED_AT_STORE"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.patch(
+                f"/api/v1/driver/orders/{order_id}/step",
+                headers=hdr_drv_a,
+                json={"step": "PICKED_UP"},
+            ).status_code
+            == 200
+        )
 
         # Driver logs 2 points while DELIVERING
-        client.post("/api/v1/driver/location", headers=hdr_drv_a, json={"latitude": 10.7360, "longitude": 106.7030})
-        client.post("/api/v1/driver/location", headers=hdr_drv_a, json={"latitude": 10.7400, "longitude": 106.7060})
+        client.post(
+            "/api/v1/driver/location",
+            headers=hdr_drv_a,
+            json={"latitude": 10.7360, "longitude": 106.7030},
+        )
+        client.post(
+            "/api/v1/driver/location",
+            headers=hdr_drv_a,
+            json={"latitude": 10.7400, "longitude": 106.7060},
+        )
 
         for hdr in (hdr_cust, hdr_drv_a, hdr_admin):
             resp = client.get(f"/api/v1/orders/{order_id}/route-history", headers=hdr)
@@ -533,8 +578,18 @@ def test_route_history_rbac_and_terminal_privacy(monkeypatch, tmp_path):
             assert body["current_driver"]["longitude"] == 106.706
 
         # RBAC: unrelated customer or driver receives 404
-        assert client.get(f"/api/v1/orders/{order_id}/route-history", headers=hdr_other).status_code == 404
-        assert client.get(f"/api/v1/orders/{order_id}/route-history", headers=hdr_drv_b).status_code == 404
+        assert (
+            client.get(
+                f"/api/v1/orders/{order_id}/route-history", headers=hdr_other
+            ).status_code
+            == 404
+        )
+        assert (
+            client.get(
+                f"/api/v1/orders/{order_id}/route-history", headers=hdr_drv_b
+            ).status_code
+            == 404
+        )
 
         # Complete order -> archived breadcrumbs stay readable while live coords become None
         r_comp = client.post(
@@ -543,7 +598,9 @@ def test_route_history_rbac_and_terminal_privacy(monkeypatch, tmp_path):
             json={"cod_collected": True},
         )
         assert r_comp.status_code == 200, r_comp.text
-        r_done = client.get(f"/api/v1/orders/{order_id}/route-history", headers=hdr_cust)
+        r_done = client.get(
+            f"/api/v1/orders/{order_id}/route-history", headers=hdr_cust
+        )
         assert r_done.status_code == 200
         done_body = r_done.json()
         assert done_body["internal_status"] == "COMPLETED"
@@ -578,7 +635,14 @@ def test_realtime_websockets_driver_customer_admin(monkeypatch, tmp_path):
         hdr_merch = _auth(merchant_id)
 
         # Put driver online with fresh GPS ~0.3 km from restaurant before WS connect
-        assert client.post("/api/v1/driver/location", headers=hdr_drv, json={"latitude": 10.7330, "longitude": 106.7000}).status_code == 200
+        assert (
+            client.post(
+                "/api/v1/driver/location",
+                headers=hdr_drv,
+                json={"latitude": 10.7330, "longitude": 106.7000},
+            ).status_code
+            == 200
+        )
 
         with client.websocket_connect("/ws/driver/live") as drv_ws:
             drv_ws.send_json({"token": tok_drv})
@@ -591,7 +655,9 @@ def test_realtime_websockets_driver_customer_admin(monkeypatch, tmp_path):
             assert drv_ws.receive_json()["event"] == "PONG"
 
             # Merchant marks order READY -> driver WS immediately receives NEW_OFFER
-            r_ready = client.post(f"/api/v1/merchant/orders/{order_id}/ready", headers=hdr_merch)
+            r_ready = client.post(
+                f"/api/v1/merchant/orders/{order_id}/ready", headers=hdr_merch
+            )
             assert r_ready.status_code == 200, r_ready.text
 
             new_offer_msg = drv_ws.receive_json()
@@ -599,12 +665,34 @@ def test_realtime_websockets_driver_customer_admin(monkeypatch, tmp_path):
             assert any(o["order_id"] == order_id for o in new_offer_msg["offers"])
 
             # Driver accepts and transitions ARRIVED_AT_STORE -> PICKED_UP
-            assert client.post(f"/api/v1/driver/orders/{order_id}/response", headers=hdr_drv, json={"action": "ACCEPT"}).status_code == 200
-            assert client.patch(f"/api/v1/driver/orders/{order_id}/step", headers=hdr_drv, json={"step": "ARRIVED_AT_STORE"}).status_code == 200
-            assert client.patch(f"/api/v1/driver/orders/{order_id}/step", headers=hdr_drv, json={"step": "PICKED_UP"}).status_code == 200
+            assert (
+                client.post(
+                    f"/api/v1/driver/orders/{order_id}/response",
+                    headers=hdr_drv,
+                    json={"action": "ACCEPT"},
+                ).status_code
+                == 200
+            )
+            assert (
+                client.patch(
+                    f"/api/v1/driver/orders/{order_id}/step",
+                    headers=hdr_drv,
+                    json={"step": "ARRIVED_AT_STORE"},
+                ).status_code
+                == 200
+            )
+            assert (
+                client.patch(
+                    f"/api/v1/driver/orders/{order_id}/step",
+                    headers=hdr_drv,
+                    json={"step": "PICKED_UP"},
+                ).status_code
+                == 200
+            )
 
-            with client.websocket_connect(f"/ws/orders/{order_id}/tracking") as cust_ws, \
-                 client.websocket_connect("/ws/admin/dispatch-map") as adm_ws:
+            with client.websocket_connect(
+                f"/ws/orders/{order_id}/tracking"
+            ) as cust_ws, client.websocket_connect("/ws/admin/dispatch-map") as adm_ws:
                 cust_ws.send_json({"token": tok_cust})
                 init_cust = cust_ws.receive_json()
                 assert init_cust["event"] == "TRACKING_UPDATED"
@@ -639,7 +727,9 @@ def test_realtime_websockets_driver_customer_admin(monkeypatch, tmp_path):
                         break
                 elapsed = time.monotonic() - t_start
                 assert cust_update is not None
-                assert elapsed < 1.0, f"Customer WS wakeup took {elapsed:.3f}s (>= 1.0s)"
+                assert (
+                    elapsed < 1.0
+                ), f"Customer WS wakeup took {elapsed:.3f}s (>= 1.0s)"
                 assert cust_update["remaining_distance_km"] is not None
                 assert cust_update["eta_minutes"] >= 1
                 assert len(cust_update["breadcrumbs"]) >= 1
@@ -648,7 +738,10 @@ def test_realtime_websockets_driver_customer_admin(monkeypatch, tmp_path):
                 adm_update = None
                 for _ in range(5):
                     frame = adm_ws.receive_json()
-                    if frame.get("event") == "DRIVER_LOCATION_UPDATED" and frame["driver"]["latitude"] == 10.7399:
+                    if (
+                        frame.get("event") == "DRIVER_LOCATION_UPDATED"
+                        and frame["driver"]["latitude"] == 10.7399
+                    ):
                         adm_update = frame
                         break
                 assert adm_update is not None
@@ -683,10 +776,21 @@ def test_cod_r_saved_preserved_on_complete_and_admin_cancel(monkeypatch, tmp_pat
 
         hdr_drv = _auth(drv_a_id)
         hdr_adm = _auth(admin_id)
-        client.post("/api/v1/driver/location", headers=hdr_drv, json={"latitude": 10.7330, "longitude": 106.7000})
+        client.post(
+            "/api/v1/driver/location",
+            headers=hdr_drv,
+            json={"latitude": 10.7330, "longitude": 106.7000},
+        )
 
         # Order 1: Accept -> step -> complete (preserving R_saved)
-        assert client.post(f"/api/v1/driver/orders/{o1_id}/response", headers=hdr_drv, json={"action": "ACCEPT"}).status_code == 200
+        assert (
+            client.post(
+                f"/api/v1/driver/orders/{o1_id}/response",
+                headers=hdr_drv,
+                json={"action": "ACCEPT"},
+            ).status_code
+            == 200
+        )
         with SessionTesting() as db:
             w = db.scalar(select(Wallet).where(Wallet.user_id == drv_a_id))
             d1 = db.scalar(select(Delivery).where(Delivery.order_id == o1_id))
@@ -695,9 +799,27 @@ def test_cod_r_saved_preserved_on_complete_and_admin_cancel(monkeypatch, tmp_pat
             assert w.locked_balance == r_saved_1
             assert d1.cod_reserve_released_at is None
 
-        assert client.patch(f"/api/v1/driver/orders/{o1_id}/step", headers=hdr_drv, json={"step": "ARRIVED_AT_STORE"}).status_code == 200
-        assert client.patch(f"/api/v1/driver/orders/{o1_id}/step", headers=hdr_drv, json={"step": "PICKED_UP"}).status_code == 200
-        r_comp1 = client.post(f"/api/v1/driver/orders/{o1_id}/complete", headers=hdr_drv, json={"cod_collected": True})
+        assert (
+            client.patch(
+                f"/api/v1/driver/orders/{o1_id}/step",
+                headers=hdr_drv,
+                json={"step": "ARRIVED_AT_STORE"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.patch(
+                f"/api/v1/driver/orders/{o1_id}/step",
+                headers=hdr_drv,
+                json={"step": "PICKED_UP"},
+            ).status_code
+            == 200
+        )
+        r_comp1 = client.post(
+            f"/api/v1/driver/orders/{o1_id}/complete",
+            headers=hdr_drv,
+            json={"cod_collected": True},
+        )
         assert r_comp1.status_code == 200, r_comp1.text
         assert r_comp1.json()["idempotent"] is False
 
@@ -708,13 +830,28 @@ def test_cod_r_saved_preserved_on_complete_and_admin_cancel(monkeypatch, tmp_pat
             assert d1.cod_reserve_released_at is not None
             assert d1.cod_reserved_amount == r_saved_1
 
-        r_comp2 = client.post(f"/api/v1/driver/orders/{o1_id}/complete", headers=hdr_drv, json={"cod_collected": True})
+        r_comp2 = client.post(
+            f"/api/v1/driver/orders/{o1_id}/complete",
+            headers=hdr_drv,
+            json={"cod_collected": True},
+        )
         assert r_comp2.status_code == 200
         assert r_comp2.json()["idempotent"] is True
 
         # Order 2: Accept -> Admin cancel (preserving R_saved)
-        client.post("/api/v1/driver/location", headers=hdr_drv, json={"latitude": 10.7330, "longitude": 106.7000})
-        assert client.post(f"/api/v1/driver/orders/{o2_id}/response", headers=hdr_drv, json={"action": "ACCEPT"}).status_code == 200
+        client.post(
+            "/api/v1/driver/location",
+            headers=hdr_drv,
+            json={"latitude": 10.7330, "longitude": 106.7000},
+        )
+        assert (
+            client.post(
+                f"/api/v1/driver/orders/{o2_id}/response",
+                headers=hdr_drv,
+                json={"action": "ACCEPT"},
+            ).status_code
+            == 200
+        )
         with SessionTesting() as db:
             w = db.scalar(select(Wallet).where(Wallet.user_id == drv_a_id))
             d2 = db.scalar(select(Delivery).where(Delivery.order_id == o2_id))
@@ -749,10 +886,22 @@ def test_cod_r_saved_preserved_on_complete_and_admin_cancel(monkeypatch, tmp_pat
 
 def test_map_ui_templates_contain_leaflet_markers():
     pages = [
-        ("/driver/order-board", ("leaflet", "gps-map-utils.js", "driverBoardMap")),
-        ("/driver/delivery-active", ("leaflet", "gps-map-utils.js", "driverTripMap")),
-        ("/tracking/ORD-2026-088", ("leaflet", "gps-map-utils.js", "customerTrackingMap")),
-        ("/admin/dispatch-monitor", ("leaflet", "gps-map-utils.js", "adminDispatchMap")),
+        (
+            "/driver/order-board",
+            ("leaflet", "gps-map-utils.js", 'data-driver-view="board"'),
+        ),
+        (
+            "/driver/delivery-active",
+            ("leaflet", "gps-map-utils.js", 'data-driver-view="active"'),
+        ),
+        (
+            "/tracking/ORD-2026-088",
+            ("leaflet", "gps-map-utils.js", 'data-customer-view="tracking"'),
+        ),
+        (
+            "/admin/dispatch-monitor",
+            ("leaflet", "gps-map-utils.js", 'data-admin-view="map"'),
+        ),
     ]
     with TestClient(app) as client:
         for path, markers in pages:

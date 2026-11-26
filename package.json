@@ -1,0 +1,6 @@
+{
+  "name": "labep-frontend-assets",
+  "private": true,
+  "scripts": {"build": "node scripts/build_frontend.cjs"},
+  "devDependencies": {"tailwindcss": "3.4.17", "leaflet": "1.9.4"}
+}

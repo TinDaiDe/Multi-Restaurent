@@ -1,40 +1,23 @@
-{% extends "layouts/base.html" %}
-{% block body %}
-    {% include "components/navbar.html" %}
-    <div class="pb-20 md:pb-0">
-        {% block content %}{% endblock %}
-        <div class="shell">{% include "components/footer.html" %}</div>
-    </div>
-
-    <!-- Mobile-First Bottom Navigation Bar (STT 27) -->
-    <nav id="customerBottomNav" class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-[#e3e8df] z-30 shadow-lg">
-        <div class="grid grid-cols-5 text-center py-1.5 px-1 text-[11px]">
-            <a href="/" class="customer-bottom-link flex flex-col items-center gap-0.5 py-1 rounded-xl text-[#243b30] no-underline font-medium">
-                <span class="text-base">🏠</span>
-                <span>Khám phá</span>
-            </a>
-            <a href="/restaurant/1" class="customer-bottom-link flex flex-col items-center gap-0.5 py-1 rounded-xl text-[#243b30] no-underline font-medium">
-                <span class="text-base">🍽️</span>
-                <span>Thực đơn</span>
-            </a>
-            <a href="/cart" class="customer-bottom-link flex flex-col items-center gap-0.5 py-1 rounded-xl text-[#243b30] no-underline font-medium">
-                <span class="text-base">🛒</span>
-                <span>Giỏ hàng</span>
-            </a>
-            <a href="/order-history" class="customer-bottom-link flex flex-col items-center gap-0.5 py-1 rounded-xl text-[#243b30] no-underline font-medium">
-                <span class="text-base">📦</span>
-                <span>Đơn hàng</span>
-            </a>
-            <a href="/profile" class="customer-bottom-link flex flex-col items-center gap-0.5 py-1 rounded-xl text-[#243b30] no-underline font-medium">
-                <span class="text-base">👤</span>
-                <span>Hồ sơ</span>
-            </a>
-        </div>
-    </nav>
-
-    {% include "components/cart_drawer.html" %}
-    {% block modals %}{% endblock %}
-    <script src="{{ url_for('static', path='js/customer-layout.js') }}"></script>
+{% extends "layouts/base.html" %} {% block body_class %}page-customer{% endblock
+%} {% block body %} {% include "components/navbar.html" %}
+<div class="customer-page">
+  {% block content %}{% endblock %}
+  <div class="shell customer-footer">
+    {% include "components/footer.html" %}
+  </div>
+</div>
+<nav
+  id="customerBottomNav"
+  class="customer-bottom-nav"
+  aria-label="Điều hướng di động"
+>
+  <a href="/" data-nav-link><span aria-hidden="true">⌂</span>Khám phá</a>
+  <a href="/cart" data-nav-link><span aria-hidden="true">▢</span>Giỏ hàng</a>
+  <a href="/order-history" data-nav-link
+    ><span aria-hidden="true">▤</span>Đơn hàng</a
+  >
+  <a href="/profile" data-nav-link><span aria-hidden="true">♙</span>Hồ sơ</a>
+</nav>
+{% include "components/cart_drawer.html" %} {% block modals %}{% endblock %}
+<script src="{{ asset_url('js/customer-layout.js') }}"></script>
 {% endblock %}
-
-{% block scripts %}{% endblock %}

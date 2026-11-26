@@ -1,37 +1,19 @@
-{% extends "layouts/base.html" %}
-{% block title %}Cổng đối tác Nhà hàng — Lá Bếp{% endblock %}
-{% block body %}
-<div class="min-h-screen bg-[#f7f8f5] text-[#243b30] flex flex-col lg:flex-row">
-    {% include "components/restaurant_sidebar.html" %}
-    <div class="flex-1 flex flex-col min-w-0">
-        <header class="bg-white border-b border-[#e3e8df] px-6 py-4 flex items-center justify-between sticky top-0 z-10 text-[#243b30]">
-            <div class="flex items-center gap-3">
-                <span class="inline-flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-[#146345]">
-                    <span class="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    Đang mở cửa nhận đơn (FR-11)
-                </span>
-                <span class="text-xs text-[#819087] hidden sm:inline">Bếp Nhà — Cơm Ngon Mỗi Ngày • Quận 3, TP.HCM</span>
-            </div>
-            <div class="flex items-center gap-3">
-                <div class="text-xs text-right hidden md:block">
-                    <div class="font-bold text-[#243b30]" data-auth-badge>Chủ quán Bếp Nhà</div>
-                    <div class="text-[#819087]">RESTAURANT_MANAGER</div>
-                </div>
-                <button type="button" data-auth-trigger class="rounded-xl border border-[#e1e7df] bg-[#f7f8f5] hover:bg-[#eef4eb] px-3 py-1.5 text-xs font-semibold text-[#243b30] cursor-pointer">🔑 Tài khoản</button>
-                <button type="button" data-auth-logout class="hidden rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 cursor-pointer">Đăng xuất</button>
-                <div class="h-9 w-9 rounded-full bg-[#146345] text-white font-bold flex items-center justify-center text-xs shrink-0">RM</div>
-            </div>
-        </header>
-        <main class="flex-1 p-6 max-w-7xl w-full mx-auto">
-            {% block content %}{% endblock %}
-        </main>
-        <div class="px-6 max-w-7xl w-full mx-auto">
-            {% include "components/footer.html" %}
-        </div>
-    </div>
+{% extends "layouts/base.html" %} {% block title %}Nhà hàng — Lá Bếp{% endblock
+%} {% block body_class %}page-merchant{% endblock %} {% block body %}
+<div class="portal-layout">
+  {% include "components/restaurant_sidebar.html" %}
+  <div class="portal-workspace">
+    <header class="portal-header">
+      <div>
+        <span class="portal-overline">LÁ BẾP / ĐỐI TÁC</span>
+        <p>Chăm chút từng đơn hàng.</p>
+      </div>
+      {% include "components/account_controls.html" %}
+    </header>
+    <main class="portal-main">{% block content %}{% endblock %}</main>
+    <div class="portal-footer">{% include "components/footer.html" %}</div>
+  </div>
 </div>
 {% block modals %}{% endblock %}
-{% endblock %}
-{% block scripts %}
-<script src="{{ url_for('static', path='js/restaurant-portal.js') }}"></script>
+<script src="{{ asset_url('js/restaurant-portal.js') }}"></script>
 {% endblock %}

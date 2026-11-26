@@ -1,34 +1,19 @@
-{% extends "layouts/base.html" %}
-{% block title %}Quản trị hệ thống — Lá Bếp System Admin{% endblock %}
-{% block body %}
-<div class="min-h-screen bg-[#f4f6f3] text-[#243b30] flex flex-col lg:flex-row">
-    {% include "components/admin_sidebar.html" %}
-    <div class="flex-1 flex flex-col min-w-0">
-        <header class="bg-white border-b border-[#e3e8df] px-6 py-4 flex items-center justify-between sticky top-0 z-10 text-[#243b30]">
-            <div class="flex items-center gap-3">
-                <span class="inline-flex items-center gap-1.5 rounded-md bg-[#143e31] px-2.5 py-1 text-[11px] font-bold text-[#f4c654] uppercase tracking-wider">
-                    RBAC: SYSTEM ADMIN
-                </span>
-                <span class="text-xs text-[#819087] hidden sm:inline">Giám sát toàn sàn • SLA Availability ≥ 99.5% (NFR-01)</span>
-            </div>
-            <div class="flex items-center gap-3">
-                <span class="text-xs bg-emerald-50 text-[#146345] border border-emerald-200 px-3 py-1 rounded-full font-medium">
-                    Dispatch Service: Healthy (≤ 1.0s)
-                </span>
-                <span class="text-xs font-semibold text-[#243b30] hidden md:inline" data-auth-badge>Admin</span>
-                <button type="button" data-auth-trigger class="rounded-xl border border-[#e1e7df] bg-[#f7f8f5] hover:bg-[#eef4eb] px-3 py-1.5 text-xs font-semibold text-[#243b30] cursor-pointer">🔑 Tài khoản</button>
-                <button type="button" data-auth-logout class="hidden rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 cursor-pointer">Đăng xuất</button>
-                <div class="h-9 w-9 rounded-full bg-[#143e31] text-[#f4c654] font-bold flex items-center justify-center text-xs shrink-0">AD</div>
-            </div>
-        </header>
-        <main class="flex-1 p-6 max-w-7xl w-full mx-auto">
-            {% block content %}{% endblock %}
-        </main>
-        <div class="px-6 max-w-7xl w-full mx-auto">
-            {% include "components/footer.html" %}
-        </div>
-    </div>
+{% extends "layouts/base.html" %} {% block title %}Quản trị — Lá Bếp{% endblock
+%} {% block body_class %}page-admin{% endblock %} {% block body %}
+<div class="portal-layout">
+  {% include "components/admin_sidebar.html" %}
+  <div class="portal-workspace">
+    <header class="portal-header">
+      <div>
+        <span class="portal-overline">LÁ BẾP / QUẢN TRỊ</span>
+        <p>Mọi hoạt động, trong tầm mắt.</p>
+      </div>
+      {% include "components/account_controls.html" %}
+    </header>
+    <main class="portal-main">{% block content %}{% endblock %}</main>
+    <div class="portal-footer">{% include "components/footer.html" %}</div>
+  </div>
 </div>
 {% block modals %}{% endblock %}
-<script src="{{ url_for('static', path='js/admin-portal.js') }}"></script>
+<script src="{{ asset_url('js/admin-portal.js') }}"></script>
 {% endblock %}

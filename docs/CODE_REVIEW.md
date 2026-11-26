@@ -1,3 +1,5 @@
+> Tài liệu nền của các đợt trước. Danh sách API/nút và thay đổi mới nhất ngày 25/11/2026 nằm trong [API_UI_ACTIONS.md](API_UI_ACTIONS.md) và [API_AUDIT_VI.md](API_AUDIT_VI.md); dùng hợp đồng hiện hành khi có khác biệt.
+
 # Kết quả kiểm tra và triển khai backend
 
 ## Phạm vi hoàn thành

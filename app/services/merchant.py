@@ -1,4 +1,5 @@
 """Merchant (Restaurant) service backed by PostgreSQL/PostGIS (APIs STT 22–32)."""
+
 from datetime import date, datetime, time as dt_time
 from decimal import Decimal
 import re
@@ -33,7 +34,12 @@ from app.services import audit, gps_hub
 from app.services.admin import ZONE
 from app.services.customer import TERMINAL, number
 from app.services.fees import get_fees, money
-from app.services.finance import has_unreleased_reserve, post, release_reserve, wallets_for
+from app.services.finance import (
+    has_unreleased_reserve,
+    post,
+    release_reserve,
+    wallets_for,
+)
 
 ZERO = Decimal("0.00")
 
@@ -47,7 +53,9 @@ def parse_time(val: str) -> dt_time:
     return dt_time(parts[0], parts[1], parts[2] if len(parts) > 2 else 0)
 
 
-def resolve_restaurant(db: Session, user: User | None, *, lock: bool = False) -> Restaurant:
+def resolve_restaurant(
+    db: Session, user: User | None, *, lock: bool = False
+) -> Restaurant:
     stmt = select(Restaurant)
     if user is not None and user.role == UserRole.RESTAURANT_MANAGER:
         stmt = stmt.where(Restaurant.owner_id == user.id)
@@ -69,11 +77,19 @@ def extract_toppings(options_schema: dict | None) -> list[dict]:
         for opt in group.get("options", []):
             title = opt.get("title") or opt.get("name")
             if title:
-                result.append({"name": title, "price": number(opt.get("price", 0)), "group": group.get("name", "Topping thêm")})
+                result.append(
+                    {
+                        "name": title,
+                        "price": number(opt.get("price", 0)),
+                        "group": group.get("name", "Topping thêm"),
+                    }
+                )
     return result
 
 
-def build_options_schema(toppings: list, existing_schema: dict | None = None) -> dict | None:
+def build_options_schema(
+    toppings: list, existing_schema: dict | None = None
+) -> dict | None:
     if not toppings:
         return existing_schema
     options = []
@@ -86,7 +102,11 @@ def build_options_schema(toppings: list, existing_schema: dict | None = None) ->
         return existing_schema
     groups = []
     if existing_schema and isinstance(existing_schema, dict):
-        groups = [g for g in existing_schema.get("groups", []) if g.get("name") != "Topping thêm"]
+        groups = [
+            g
+            for g in existing_schema.get("groups", [])
+            if g.get("name") != "Topping thêm"
+        ]
     groups.append({"name": "Topping thêm", "required": False, "options": options})
     return {"groups": groups}
 
@@ -100,7 +120,9 @@ def format_dish(dish: FoodItem, menu_name: str | None = None) -> dict:
         "name": dish.name,
         "description": dish.description,
         "category": category_name,
-        "price": number(dish.discount_price if dish.discount_price is not None else dish.base_price),
+        "price": number(
+            dish.discount_price if dish.discount_price is not None else dish.base_price
+        ),
         "base_price": number(dish.base_price),
         "discount_price": number(dish.discount_price),
         "image_url": dish.image_url,
@@ -153,21 +175,50 @@ def format_order(order: Order) -> dict:
     }
 
 
-def list_orders(db: Session, restaurant: Restaurant, status: str | None = None) -> dict:
-    stmt = (
-        select(Order)
-        .where(Order.restaurant_id == restaurant.id)
-        .options(selectinload(Order.items), joinedload(Order.customer))
-        .order_by(Order.created_at.desc(), Order.id.desc())
-    )
+def list_orders(
+    db: Session,
+    restaurant: Restaurant,
+    status: str | None = None,
+    from_date=None,
+    to_date=None,
+    page=1,
+    page_size=20,
+) -> dict:
+    from app.services.admin import date_window
+
+    filters = [Order.restaurant_id == restaurant.id]
     if status:
-        clean = status.strip().upper()
         try:
-            stmt = stmt.where(Order.status == OrderStatus(clean))
+            if status.strip().upper() == "ACTIVE":
+                filters.append(Order.status.not_in(TERMINAL))
+            else:
+                filters.append(Order.status == OrderStatus(status.strip().upper()))
         except ValueError as exc:
-            raise HTTPException(422, f"Trạng thái lọc '{status}' không hợp lệ.") from exc
-    orders = list(db.scalars(stmt))
-    return {"ok": True, "total": len(orders), "orders": [format_order(o) for o in orders]}
+            raise HTTPException(422, "Trạng thái lọc không hợp lệ.") from exc
+    if from_date or to_date:
+        start = from_date or to_date
+        end = to_date or from_date
+        low, high = date_window(start, end)
+        filters.extend([Order.created_at >= low, Order.created_at < high])
+    total = db.scalar(select(func.count(Order.id)).where(*filters))
+    orders = list(
+        db.scalars(
+            select(Order)
+            .where(*filters)
+            .options(selectinload(Order.items), joinedload(Order.customer))
+            .order_by(Order.created_at.desc(), Order.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    )
+    return {
+        "ok": True,
+        "total": total,
+        "orders": [format_order(o) for o in orders],
+        "page": page,
+        "page_size": page_size,
+        "total_pages": (total + page_size - 1) // page_size,
+    }
 
 
 def find_locked_order(db: Session, restaurant: Restaurant, order_ref: str) -> Order:
@@ -184,11 +235,15 @@ def find_locked_order(db: Session, restaurant: Restaurant, order_ref: str) -> Or
 
 
 def ensure_broadcast_delivery(db: Session, order: Order) -> Delivery:
-    delivery = db.scalar(select(Delivery).where(Delivery.order_id == order.id).with_for_update())
+    delivery = db.scalar(
+        select(Delivery).where(Delivery.order_id == order.id).with_for_update()
+    )
     if delivery is None:
         config = get_fees(db)
         fee = order.delivery_fee or Decimal("15000.00")
-        net = money(fee * (1 - (order.driver_commission_rate or config.driver_commission_rate)))
+        net = money(
+            fee * (1 - (order.driver_commission_rate or config.driver_commission_rate))
+        )
         delivery = Delivery(
             order_id=order.id,
             status=DeliveryStatus.BROADCASTING,
@@ -239,8 +294,14 @@ def transition_order(
         }
 
     if target in {OrderStatus.CONFIRMED, OrderStatus.PREPARING}:
-        if order.status not in {OrderStatus.PENDING_CONFIRMATION, OrderStatus.CONFIRMED}:
-            raise HTTPException(400, f"Không thể chuyển đơn từ {order.status.value} sang {target.value}.")
+        if order.status not in {
+            OrderStatus.PENDING_CONFIRMATION,
+            OrderStatus.CONFIRMED,
+        }:
+            raise HTTPException(
+                400,
+                f"Không thể chuyển đơn từ {order.status.value} sang {target.value}.",
+            )
         order.status = target
         order.confirmed_at = order.confirmed_at or utcnow()
         ensure_broadcast_delivery(db, order)
@@ -260,7 +321,10 @@ def transition_order(
             OrderStatus.PREPARING,
             OrderStatus.READY_FOR_PICKUP,
         }:
-            raise HTTPException(400, f"Không thể báo hoàn tất chế biến khi đơn đang ở {order.status.value}.")
+            raise HTTPException(
+                400,
+                f"Không thể báo hoàn tất chế biến khi đơn đang ở {order.status.value}.",
+            )
         order.confirmed_at = order.confirmed_at or utcnow()
         order.prepared_at = utcnow()
         order.status = target
@@ -277,75 +341,35 @@ def transition_order(
     elif target in {OrderStatus.REJECTED, OrderStatus.CANCELLED}:
         if not reason or not reason.strip():
             raise HTTPException(400, "Cần cung cấp lý do từ chối hoặc hủy đơn hàng.")
-        if order.status not in {OrderStatus.PENDING_CONFIRMATION, OrderStatus.CONFIRMED, OrderStatus.PREPARING}:
-            raise HTTPException(400, f"Không thể từ chối đơn khi đang ở trạng thái {order.status.value}.")
-
-        driver = None
-        if order.driver_id:
-            driver = db.scalar(select(Driver).where(Driver.id == order.driver_id).with_for_update())
-        delivery = db.scalar(select(Delivery).where(Delivery.order_id == order.id).with_for_update())
-        payments = list(
-            db.scalars(select(Payment).where(Payment.order_id == order.id).order_by(Payment.id).with_for_update())
-        )
-        paid_payments = [p for p in payments if p.status == PaymentStatus.PAID]
-        refund_amount = sum((p.amount for p in paid_payments), ZERO)
-
-        owners = {}
-        if refund_amount > ZERO:
-            owners[order.customer_id] = WalletOwner.CUSTOMER
-        if driver and has_unreleased_reserve(delivery):
-            owners[driver.user_id] = WalletOwner.DRIVER
-        wallets = wallets_for(db, owners) if owners else {}
-
-        if refund_amount > ZERO:
-            post(
-                db,
-                wallets[order.customer_id],
-                order.id,
-                WalletTxType.REFUND,
-                refund_amount,
-                f"Hoàn ví do nhà hàng từ chối đơn {order.order_code}",
+        if order.status not in {
+            OrderStatus.PENDING_CONFIRMATION,
+            OrderStatus.CONFIRMED,
+            OrderStatus.PREPARING,
+        }:
+            raise HTTPException(
+                400,
+                f"Không thể từ chối đơn khi đang ở trạng thái {order.status.value}.",
             )
-            for p in paid_payments:
-                p.status, p.refunded_at = PaymentStatus.REFUNDED, utcnow()
-            order.payment_status = PaymentStatus.REFUNDED
-        else:
-            for p in payments:
-                if p.status == PaymentStatus.UNPAID:
-                    p.status = PaymentStatus.FAILED
-            if order.payment_status == PaymentStatus.UNPAID:
-                order.payment_status = PaymentStatus.FAILED
 
-        if driver and has_unreleased_reserve(delivery):
-            release_reserve(wallets[driver.user_id], delivery)
-        if delivery:
-            delivery.status = DeliveryStatus.FAILED
-        if driver:
-            other = db.scalar(
-                select(Order.id)
-                .where(Order.driver_id == driver.id, Order.id != order.id, Order.status.not_in(TERMINAL))
-                .limit(1)
-            )
-            driver.is_busy = other is not None
+        from app.services.cancellation import cancel_order
 
-        db.execute(
-            update(DriverOffer)
-            .where(DriverOffer.order_id == order.id, DriverOffer.status == "OFFERED")
-            .values(status="CANCELLED")
-        )
-        order.status = target
-        order.cancelled_at = utcnow()
-        order.reject_or_cancel_reason = reason.strip()
-        audit.record(
+        cancel_order(
             db,
-            actor_id,
-            "MERCHANT_ORDER_REJECTED",
-            "order",
+            db.get(User, actor_id),
             order.id,
-            before={"status": before_status.value},
-            after={"status": order.status.value, "refund_amount": number(refund_amount)},
-            reason=order.reject_or_cancel_reason,
+            reason.strip(),
+            target=target,
+            action="MERCHANT_ORDER_REJECTED",
         )
+        return {
+            "ok": True,
+            "idempotent": False,
+            "order_id": order.id,
+            "order_code": order.order_code,
+            "status": order.status.value,
+            "reason": order.reject_or_cancel_reason,
+            "updated_at": (order.updated_at or utcnow()).isoformat(),
+        }
 
     db.commit()
     gps_hub.notify_order(order.id)
@@ -383,6 +407,9 @@ def list_categories(db: Session, restaurant: Restaurant) -> dict:
 
 
 def create_category(db: Session, restaurant: Restaurant, payload) -> dict:
+    db.scalar(
+        select(Restaurant.id).where(Restaurant.id == restaurant.id).with_for_update()
+    )
     name = payload.name.strip()
     existing = db.scalar(
         select(Menu).where(
@@ -393,7 +420,11 @@ def create_category(db: Session, restaurant: Restaurant, payload) -> dict:
     )
     if existing:
         raise HTTPException(409, "Danh mục món này đã tồn tại trong thực đơn quán.")
-    max_order = db.scalar(select(func.coalesce(func.max(Menu.display_order), 0)).where(Menu.restaurant_id == restaurant.id))
+    max_order = db.scalar(
+        select(func.coalesce(func.max(Menu.display_order), 0)).where(
+            Menu.restaurant_id == restaurant.id
+        )
+    )
     menu = Menu(
         restaurant_id=restaurant.id,
         name=name,
@@ -417,10 +448,16 @@ def create_category(db: Session, restaurant: Restaurant, payload) -> dict:
     }
 
 
-def resolve_menu_for_dish(db: Session, restaurant: Restaurant, menu_id: int | None, category_name: str | None) -> Menu:
+def resolve_menu_for_dish(
+    db: Session, restaurant: Restaurant, menu_id: int | None, category_name: str | None
+) -> Menu:
     if menu_id is not None:
         menu = db.scalar(
-            select(Menu).where(Menu.id == menu_id, Menu.restaurant_id == restaurant.id, Menu.is_active.is_(True))
+            select(Menu).where(
+                Menu.id == menu_id,
+                Menu.restaurant_id == restaurant.id,
+                Menu.is_active.is_(True),
+            )
         )
         if menu is None:
             raise HTTPException(404, "Không tìm thấy danh mục menu_id thuộc nhà hàng.")
@@ -437,9 +474,16 @@ def resolve_menu_for_dish(db: Session, restaurant: Restaurant, menu_id: int | No
         if menu is not None:
             return menu
         max_order = db.scalar(
-            select(func.coalesce(func.max(Menu.display_order), 0)).where(Menu.restaurant_id == restaurant.id)
+            select(func.coalesce(func.max(Menu.display_order), 0)).where(
+                Menu.restaurant_id == restaurant.id
+            )
         )
-        menu = Menu(restaurant_id=restaurant.id, name=clean, display_order=int(max_order or 0) + 1, is_active=True)
+        menu = Menu(
+            restaurant_id=restaurant.id,
+            name=clean,
+            display_order=int(max_order or 0) + 1,
+            is_active=True,
+        )
         db.add(menu)
         db.flush()
         return menu
@@ -450,17 +494,28 @@ def resolve_menu_for_dish(db: Session, restaurant: Restaurant, menu_id: int | No
         .limit(1)
     )
     if menu is None:
-        menu = Menu(restaurant_id=restaurant.id, name="Thực đơn chính", display_order=1, is_active=True)
+        menu = Menu(
+            restaurant_id=restaurant.id,
+            name="Thực đơn chính",
+            display_order=1,
+            is_active=True,
+        )
         db.add(menu)
         db.flush()
     return menu
 
 
-def list_dishes(db: Session, restaurant: Restaurant, category: str | None = None) -> dict:
+def list_dishes(
+    db: Session, restaurant: Restaurant, category: str | None = None
+) -> dict:
     stmt = (
         select(FoodItem)
         .join(Menu, Menu.id == FoodItem.menu_id)
-        .where(FoodItem.restaurant_id == restaurant.id, FoodItem.is_active.is_(True), Menu.is_active.is_(True))
+        .where(
+            FoodItem.restaurant_id == restaurant.id,
+            FoodItem.is_active.is_(True),
+            Menu.is_active.is_(True),
+        )
         .options(joinedload(FoodItem.menu))
         .order_by(FoodItem.id)
     )
@@ -472,6 +527,9 @@ def list_dishes(db: Session, restaurant: Restaurant, category: str | None = None
 
 
 def create_dish(db: Session, restaurant: Restaurant, actor_id: int, payload) -> dict:
+    db.scalar(
+        select(Restaurant.id).where(Restaurant.id == restaurant.id).with_for_update()
+    )
     menu = resolve_menu_for_dish(db, restaurant, payload.menu_id, payload.category)
     schema = payload.options_schema or build_options_schema(payload.toppings)
     dish = FoodItem(
@@ -481,7 +539,8 @@ def create_dish(db: Session, restaurant: Restaurant, actor_id: int, payload) -> 
         description=payload.description,
         base_price=payload.price,
         discount_price=payload.discount_price,
-        image_url=payload.image_url or "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80",
+        image_url=payload.image_url
+        or "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80",
         is_available=payload.is_available,
         is_active=True,
         prep_time_minutes=payload.prep_time_minutes,
@@ -489,13 +548,22 @@ def create_dish(db: Session, restaurant: Restaurant, actor_id: int, payload) -> 
     )
     db.add(dish)
     db.flush()
-    audit.record(db, actor_id, "MERCHANT_DISH_CREATED", "food_item", dish.id, after={"name": dish.name, "price": number(dish.base_price)})
+    audit.record(
+        db,
+        actor_id,
+        "MERCHANT_DISH_CREATED",
+        "food_item",
+        dish.id,
+        after={"name": dish.name, "price": number(dish.base_price)},
+    )
     db.commit()
     db.refresh(dish)
     return {"ok": True, "dish": format_dish(dish, menu.name)}
 
 
-def get_owned_dish(db: Session, restaurant: Restaurant, dish_id: int, *, lock: bool = False) -> FoodItem:
+def get_owned_dish(
+    db: Session, restaurant: Restaurant, dish_id: int, *, lock: bool = False
+) -> FoodItem:
     stmt = select(FoodItem).where(
         FoodItem.id == dish_id,
         FoodItem.restaurant_id == restaurant.id,
@@ -512,7 +580,12 @@ def get_owned_dish(db: Session, restaurant: Restaurant, dish_id: int, *, lock: b
     return dish
 
 
-def update_dish(db: Session, restaurant: Restaurant, actor_id: int, dish_id: int, payload) -> dict:
+def update_dish(
+    db: Session, restaurant: Restaurant, actor_id: int, dish_id: int, payload
+) -> dict:
+    db.scalar(
+        select(Restaurant.id).where(Restaurant.id == restaurant.id).with_for_update()
+    )
     dish = get_owned_dish(db, restaurant, dish_id, lock=True)
     if payload.menu_id is not None or payload.category is not None:
         menu = resolve_menu_for_dish(db, restaurant, payload.menu_id, payload.category)
@@ -532,18 +605,32 @@ def update_dish(db: Session, restaurant: Restaurant, actor_id: int, dish_id: int
     if payload.options_schema is not None:
         dish.options_schema = payload.options_schema
     elif payload.toppings is not None:
-        dish.options_schema = build_options_schema(payload.toppings, dish.options_schema)
+        dish.options_schema = build_options_schema(
+            payload.toppings, dish.options_schema
+        )
     if payload.prep_time_minutes is not None:
         dish.prep_time_minutes = payload.prep_time_minutes
     if payload.is_available is not None:
         dish.is_available = payload.is_available
-    audit.record(db, actor_id, "MERCHANT_DISH_UPDATED", "food_item", dish.id, after={"name": dish.name, "is_available": dish.is_available})
+    audit.record(
+        db,
+        actor_id,
+        "MERCHANT_DISH_UPDATED",
+        "food_item",
+        dish.id,
+        after={"name": dish.name, "is_available": dish.is_available},
+    )
     db.commit()
     db.refresh(dish)
     return {"ok": True, "dish": format_dish(dish)}
 
 
-def set_dish_availability(db: Session, restaurant: Restaurant, actor_id: int, dish_id: int, is_available: bool) -> dict:
+def set_dish_availability(
+    db: Session, restaurant: Restaurant, actor_id: int, dish_id: int, is_available: bool
+) -> dict:
+    db.scalar(
+        select(Restaurant.id).where(Restaurant.id == restaurant.id).with_for_update()
+    )
     dish = get_owned_dish(db, restaurant, dish_id, lock=True)
     before = dish.is_available
     dish.is_available = is_available
@@ -566,13 +653,25 @@ def set_dish_availability(db: Session, restaurant: Restaurant, actor_id: int, di
     }
 
 
-def delete_dish(db: Session, restaurant: Restaurant, actor_id: int, dish_id: int) -> dict:
+def delete_dish(
+    db: Session, restaurant: Restaurant, actor_id: int, dish_id: int
+) -> dict:
+    db.scalar(
+        select(Restaurant.id).where(Restaurant.id == restaurant.id).with_for_update()
+    )
     dish = get_owned_dish(db, restaurant, dish_id, lock=True)
     snapshot = format_dish(dish)
     dish.is_active = False
     dish.is_available = False
     db.execute(delete(CartItem).where(CartItem.dish_id == dish.id))
-    audit.record(db, actor_id, "MERCHANT_DISH_DELETED", "food_item", dish.id, before={"name": dish.name})
+    audit.record(
+        db,
+        actor_id,
+        "MERCHANT_DISH_DELETED",
+        "food_item",
+        dish.id,
+        before={"name": dish.name},
+    )
     db.commit()
     return {"ok": True, "deleted_id": dish_id, "dish": snapshot}
 
@@ -620,7 +719,11 @@ def update_profile(db: Session, restaurant: Restaurant, actor_id: int, payload) 
         restaurant.opening_time = parse_time(open_str)
     if close_str is not None:
         restaurant.closing_time = parse_time(close_str)
-    accepting = payload.is_accepting_orders if payload.is_accepting_orders is not None else payload.is_open
+    accepting = (
+        payload.is_accepting_orders
+        if payload.is_accepting_orders is not None
+        else payload.is_open
+    )
     if accepting is not None:
         restaurant.is_open = accepting
     if payload.prep_time_minutes is not None:
@@ -658,9 +761,17 @@ def analytics_revenue(
 ) -> dict:
     stmt = (
         select(Order)
-        .where(Order.restaurant_id == restaurant.id, Order.status == OrderStatus.COMPLETED)
-        .options(selectinload(Order.items), joinedload(Order.driver).joinedload(Driver.user))
-        .order_by(Order.delivered_at.desc().nullslast(), Order.created_at.desc(), Order.id.desc())
+        .where(
+            Order.restaurant_id == restaurant.id, Order.status == OrderStatus.COMPLETED
+        )
+        .options(
+            selectinload(Order.items), joinedload(Order.driver).joinedload(Driver.user)
+        )
+        .order_by(
+            Order.delivered_at.desc().nullslast(),
+            Order.created_at.desc(),
+            Order.id.desc(),
+        )
     )
     orders = list(db.scalars(stmt))
 
@@ -685,7 +796,11 @@ def analytics_revenue(
             continue
 
         sub = o.subtotal_amount or ZERO
-        rate = o.restaurant_commission_rate or Decimal("0.1500")
+        rate = (
+            o.restaurant_commission_rate
+            if o.restaurant_commission_rate is not None
+            else Decimal("0.1500")
+        )
         net = money(sub * (1 - rate))
         comm = money(sub - net)
 
@@ -694,7 +809,11 @@ def analytics_revenue(
         net_total += net
 
         items_str = ", ".join(f"{i.quantity}x {i.item_name_snapshot}" for i in o.items)
-        driver_name = o.driver.user.full_name if (o.driver and o.driver.user) else "Tài xế đối tác"
+        driver_name = (
+            o.driver.user.full_name
+            if (o.driver and o.driver.user)
+            else "Tài xế đối tác"
+        )
         rows.append(
             {
                 "order_id": o.id,
@@ -723,3 +842,58 @@ def analytics_revenue(
         "currency": "VND",
         "orders": rows,
     }
+
+
+def update_category(db, restaurant, actor_id, category_id, payload=None):
+    db.scalar(
+        select(Restaurant.id).where(Restaurant.id == restaurant.id).with_for_update()
+    )
+    menu = db.scalar(
+        select(Menu)
+        .where(
+            Menu.id == category_id,
+            Menu.restaurant_id == restaurant.id,
+            Menu.is_active.is_(True),
+        )
+        .with_for_update()
+    )
+    if not menu:
+        raise HTTPException(404, "Không tìm thấy danh mục của quán.")
+    before = {"name": menu.name, "is_active": menu.is_active}
+    if payload is None:
+        if db.scalar(
+            select(FoodItem.id)
+            .where(FoodItem.menu_id == menu.id, FoodItem.is_active.is_(True))
+            .limit(1)
+        ):
+            raise HTTPException(
+                409, "Danh mục còn món đang hoạt động; hãy chuyển hoặc xóa món trước."
+            )
+        menu.is_active = False
+    else:
+        duplicate = db.scalar(
+            select(Menu.id).where(
+                Menu.restaurant_id == restaurant.id,
+                Menu.id != menu.id,
+                Menu.is_active.is_(True),
+                func.lower(Menu.name) == payload.name.lower(),
+            )
+        )
+        if duplicate:
+            raise HTTPException(409, "Tên danh mục đã tồn tại.")
+        menu.name, menu.description, menu.display_order = (
+            payload.name,
+            payload.description,
+            payload.display_order,
+        )
+    audit.record(
+        db,
+        actor_id,
+        "MERCHANT_CATEGORY_UPDATED" if payload else "MERCHANT_CATEGORY_DELETED",
+        "menu",
+        menu.id,
+        before=before,
+        after={"name": menu.name, "is_active": menu.is_active},
+    )
+    db.commit()
+    return {"ok": True, "category_id": menu.id}

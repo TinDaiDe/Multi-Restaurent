@@ -1,31 +1,15 @@
-<nav class="fixed bottom-0 inset-x-0 bg-white border-t border-[#e3e8df] z-20 shadow-lg" id="driverBottomNav">
-    <div class="max-w-3xl mx-auto grid grid-cols-4 text-center py-2 px-2 text-xs">
-        <a href="/driver/order-board" class="driver-nav-link flex flex-col items-center gap-1 py-1.5 rounded-xl text-[#243b30] hover:text-[#146345] font-medium no-underline transition">
-            <span class="text-base">📡</span>
-            <span>Nhận đơn (UC-12)</span>
-        </a>
-        <a href="/driver/delivery-active" class="driver-nav-link flex flex-col items-center gap-1 py-1.5 rounded-xl text-[#243b30] hover:text-[#146345] font-medium no-underline transition">
-            <span class="text-base">🛵</span>
-            <span>Đang giao (UC-13)</span>
-        </a>
-        <a href="/driver/earnings" class="driver-nav-link flex flex-col items-center gap-1 py-1.5 rounded-xl text-[#243b30] hover:text-[#146345] font-medium no-underline transition">
-            <span class="text-base">💰</span>
-            <span>Thu nhập (UC-14)</span>
-        </a>
-        <a href="/" class="flex flex-col items-center gap-1 py-1.5 rounded-xl text-[#819087] hover:text-[#146345] font-medium no-underline transition">
-            <span class="text-base">🔄</span>
-            <span>Đổi Actor</span>
-        </a>
-    </div>
+<nav
+  id="driverBottomNav"
+  class="driver-bottom-nav"
+  aria-label="Điều hướng tài xế"
+>
+  <a class="driver-nav-link" href="/driver/order-board"
+    ><span aria-hidden="true">⌖</span>Nhận cuốc</a
+  >
+  <a class="driver-nav-link" href="/driver/delivery-active"
+    ><span aria-hidden="true">→</span>Đang giao</a
+  >
+  <a class="driver-nav-link" href="/driver/earnings"
+    ><span aria-hidden="true">▥</span>Thu nhập</a
+  >
 </nav>
-<script>
-    (function() {
-        const path = window.location.pathname;
-        document.querySelectorAll('#driverBottomNav .driver-nav-link').forEach(link => {
-            if (link.getAttribute('href') === path) {
-                link.classList.remove('text-[#243b30]', 'font-medium');
-                link.classList.add('text-[#146345]', 'font-bold', 'bg-[#f0f6ec]');
-            }
-        });
-    })();
-</script>

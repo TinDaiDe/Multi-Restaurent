@@ -31,7 +31,14 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:-labep-docker-default-secret-key-change-me-32chars}
       UPLOAD_DIR: /app/uploads
       DELIVERY_PROOF_DIR: /app/delivery_proofs
+      PHOTON_BASE_URL: ${PHOTON_BASE_URL:-https://photon.komoot.io}
+      OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}
       AUTO_SEED: ${AUTO_SEED:-false}
+      ENABLE_SANDBOX_WALLET: ${ENABLE_SANDBOX_WALLET:-false}
+      ENABLE_SANDBOX_PAYMENTS: ${ENABLE_SANDBOX_PAYMENTS:-false}
+      ENABLE_BACKGROUND_MAINTENANCE: ${ENABLE_BACKGROUND_MAINTENANCE:-false}
+      MAINTENANCE_INTERVAL_SECONDS: ${MAINTENANCE_INTERVAL_SECONDS:-30}
+      MAINTENANCE_ACTOR_ID: ${MAINTENANCE_ACTOR_ID:-}
     volumes:
       - app_uploads:/app/uploads
       - app_proofs:/app/delivery_proofs

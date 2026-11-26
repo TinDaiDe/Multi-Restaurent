@@ -1,7 +1,19 @@
-"""Package app.model: Cung cấp kết nối CSDL và toàn bộ 11 ORM Entities lõi & giao dịch."""
+"""Database connection and 23 ORM entities for the current platform schema."""
+
 from app.model.database import Base, SessionLocal, engine, get_db, get_engine
 from app.model.customer import CartItem, Voucher
-from app.model.operations import AuditLog, DriverLocationLog, DriverOffer, FeeSettings, LoginAttempt, OrderReview, SystemConfig
+from app.model.operations import (
+    AuditLog,
+    DriverLocationLog,
+    DriverOffer,
+    FeeSettings,
+    LoginAttempt,
+    OrderReview,
+    PaymentIntent,
+    RevokedToken,
+    UploadedFile,
+    SystemConfig,
+)
 from app.model.entities import (
     Delivery,
     DeliveryStatus,
@@ -55,4 +67,16 @@ __all__ = [
     "Payment",
     "Wallet",
     "WalletTransaction",
+    "PaymentIntent",
+    "CartItem",
+    "Voucher",
+    "AuditLog",
+    "DriverLocationLog",
+    "DriverOffer",
+    "FeeSettings",
+    "LoginAttempt",
+    "OrderReview",
+    "SystemConfig",
+    "RevokedToken",
+    "UploadedFile",
 ]

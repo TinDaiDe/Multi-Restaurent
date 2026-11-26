@@ -1,16 +1,30 @@
-<header>
-    <nav>
-        <a class="logo" href="/">❧ lá<span>bếp</span><span style="font-size:14px">.</span></a>
-        <div class="slogan">Một chút ngon, một ngày vui.</div>
-        <div class="navlinks">
-            <a href="/#menu">Khám phá</a>
-            <a href="/restaurant/1">Thực đơn quán</a>
-            <a href="/tracking/ORD-2026">Theo dõi đơn</a>
-            <a href="/order-history">Lịch sử đơn</a>
-            <button id="cartOpen">Giỏ hàng <span id="cartCount">0</span></button>
-            <button type="button" data-auth-trigger>Đăng nhập</button>
-            <button type="button" data-auth-logout class="hidden text-xs text-red-700 font-semibold">Đăng xuất</button>
-            <a href="/profile" class="avatar" title="Hồ sơ Khách hàng" style="text-decoration:none">K</a>
-        </div>
-    </nav>
+<header class="customer-header">
+  <nav aria-label="Điều hướng khách hàng">
+    <a class="logo" href="/" aria-label="Lá Bếp, trang chủ"
+      >❧ lá<span>bếp</span><span class="brand-dot">.</span></a
+    >
+    <div class="slogan">Từ căn bếp đến trái tim.</div>
+    <div class="navlinks">
+      <a href="/" data-nav-link>Khám phá</a>
+      <a href="/order-history" data-nav-link>Đơn hàng</a>
+      <button
+        type="button"
+        id="cartOpen"
+        aria-label="Mở giỏ hàng"
+        aria-controls="cartModal"
+      >
+        Giỏ hàng <span id="cartCount">0</span>
+      </button>
+      <button type="button" data-auth-trigger data-auth-label>Đăng nhập</button>
+      <button type="button" data-auth-logout class="hidden">Đăng xuất</button>
+      <a
+        href="/profile"
+        class="avatar"
+        title="Hồ sơ cá nhân"
+        aria-label="Hồ sơ cá nhân"
+        data-user-avatar
+        >K</a
+      >
+    </div>
+  </nav>
 </header>
