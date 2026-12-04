@@ -81,7 +81,7 @@ VALUES
     (
         4, 1, 2, 'Trà đào cam sả',
         'Trà lài ủ lạnh kết hợp đào ngâm giòn ngọt, nước cam tươi và hương sả nồng nàn.',
-        35000.00, 30000.00, '/static/images/dishes/nuoc-sam-bi-dao.jpg', TRUE, TRUE, 5,
+        35000.00, 30000.00, '/static/images/dishes/tra-dao-cam-sa.jpg', TRUE, TRUE, 5,
         '{"groups": [{"name": "Mức đá", "required": true, "options": [{"title": "100% đá", "price": 0}, {"title": "50% đá", "price": 0}, {"title": "Không đá", "price": 0}]}, {"name": "Mức đường", "required": true, "options": [{"title": "100% đường", "price": 0}, {"title": "70% đường", "price": 0}, {"title": "30% đường", "price": 0}]}]}'::jsonb
     )
 ON CONFLICT (id) DO UPDATE SET image_url = COALESCE(NULLIF(food_items.image_url, ''), EXCLUDED.image_url);
