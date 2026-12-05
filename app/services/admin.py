@@ -76,6 +76,17 @@ def update_user_status(db, actor, user_id, payload):
             409, "Không thay đổi trạng thái quản trị viên qua endpoint này."
         )
     status = UserStatus(payload.status)
+    if (
+        user.role in (UserRole.DRIVER, UserRole.RESTAURANT_MANAGER)
+        and status == UserStatus.ACTIVE
+        and user.status
+        in (UserStatus.UNVERIFIED, UserStatus.PENDING_APPROVAL, UserStatus.REJECTED)
+        and user.created_by_admin_id is None
+    ):
+        raise HTTPException(
+            409,
+            "Đối tác chưa hoàn tất duyệt KYC. Vui lòng phê duyệt qua /admin/verifications.",
+        )
     before = {"status": user.status.value, "is_verified": user.is_verified}
     driver = None
     restaurant = None
