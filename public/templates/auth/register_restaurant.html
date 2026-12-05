@@ -1,0 +1,135 @@
+{% extends "layouts/base.html" %}
+{% block title %}Đăng ký Đối tác Nhà hàng — Lá Bếp{% endblock %}
+{% block body_class %}page-auth{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ asset_url('css/auth-onboarding.css') }}" />
+{% endblock %}
+{% block body %}
+<div class="auth-split">
+  <aside class="auth-aside">
+    <a class="logo" href="/">
+      <svg class="brand-leaf" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M20 4C11.5 4 5.5 9.2 5.5 16.5c0 1.4.3 2.5.3 2.5s1.1.3 2.5.3C15.6 19.3 20 13.3 20 4Z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+        <path d="M5 20c3.2-3.5 7.1-6.8 11.5-9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <span>lá<span>bếp</span><span class="brand-dot">.</span></span>
+    </a>
+    <div class="auth-aside-copy">
+      <h1>Đưa căn bếp của bạn đến gần thực khách hơn</h1>
+      <p>Quản lý thực đơn, tiếp nhận đơn hàng theo thời gian thực với chuông báo bếp và theo dõi doanh thu minh bạch.</p>
+      <ul class="auth-perks">
+        <li>Bước 1: Đăng ký thông tin chủ quán, địa chỉ quán và xác thực OTP.</li>
+        <li>Bước 2: Tải lên Giấy phép kinh doanh, Chứng nhận ATTP và Ảnh mặt tiền quán.</li>
+        <li>Hỗ trợ định dạng ảnh (.jpg, .png) hoặc hồ sơ bản scan (.pdf) tối đa 5 MB.</li>
+      </ul>
+    </div>
+    <div class="auth-role-links">
+      <span>Đăng ký vai trò:</span>
+      <a class="auth-role-pill" href="/register/customer">Khách hàng</a>
+      <a class="auth-role-pill" href="/register/driver">Tài xế</a>
+      <a class="auth-role-pill is-active" href="/register/restaurant">Nhà hàng</a>
+    </div>
+  </aside>
+
+  <main class="auth-workspace">
+    <section class="auth-card" data-auth-page="register-restaurant">
+      <div class="auth-card-head">
+        <h2>Đăng ký Nhà hàng</h2>
+        <p>Thiết lập thông tin cửa hàng và gửi chứng từ xác minh để mở bán trên Lá Bếp.</p>
+      </div>
+
+      <div class="auth-steps">
+        <div class="auth-step-item is-active" data-step-badge="1"><span class="auth-step-num">1</span>Thông tin quán & OTP</div>
+        <div class="auth-step-item" data-step-badge="2"><span class="auth-step-num">2</span>Chứng từ xác minh</div>
+      </div>
+
+      <div id="pageAuthAlert" class="auth-alert hidden" role="alert"></div>
+
+      <form id="regRestaurantForm">
+        <div class="auth-form-grid">
+          <div class="auth-field is-full">
+            <label for="restOwnerName">Họ tên chủ quán / người đại diện</label>
+            <input id="restOwnerName" name="full_name" type="text" placeholder="Nguyễn Hoàng Nam" required />
+          </div>
+          <div class="auth-field is-full">
+            <label for="restName">Tên nhà hàng / quán ăn</label>
+            <input id="restName" name="restaurant_name" type="text" placeholder="Bếp Nhà — Cơm Ngon Mỗi Ngày" required />
+          </div>
+          <div class="auth-field is-full">
+            <label for="restAddress">Địa chỉ quán</label>
+            <input id="restAddress" name="restaurant_address" type="text" placeholder="124 Nguyễn Thị Minh Khai, Quận 3, TP.HCM" minlength="5" required />
+            <input id="restLat" name="latitude" type="hidden" />
+            <input id="restLng" name="longitude" type="hidden" />
+          </div>
+          <div id="restLocationPicker" class="auth-field is-full"></div>
+          <div class="auth-field">
+            <label for="restPhone">Số điện thoại liên hệ</label>
+            <input id="restPhone" name="phone_number" type="tel" placeholder="0909876543" pattern="^[\+0-9\s().-]{9,22}$" required />
+          </div>
+          <div class="auth-field">
+            <label for="restEmail">Email (tùy chọn)</label>
+            <input id="restEmail" name="email" type="email" placeholder="quan@example.com" />
+          </div>
+          <div class="auth-field">
+            <label for="restOpen">Giờ mở cửa</label>
+            <input id="restOpen" name="opening_time" type="time" value="07:00" required />
+          </div>
+          <div class="auth-field">
+            <label for="restClose">Giờ đóng cửa</label>
+            <input id="restClose" name="closing_time" type="time" value="21:30" required />
+          </div>
+          <div class="auth-field">
+            <label for="restPass">Mật khẩu</label>
+            <input id="restPass" name="password" type="password" minlength="8" placeholder="Tối thiểu 8 ký tự" required />
+          </div>
+          <div class="auth-field">
+            <label for="restConfirm">Xác nhận mật khẩu</label>
+            <input id="restConfirm" name="confirm_password" type="password" minlength="8" placeholder="Nhập lại mật khẩu" required />
+          </div>
+        </div>
+        <div style="margin-top: 16px;">
+          <button type="submit" class="auth-submit-btn">Tiếp tục & gửi mã OTP</button>
+        </div>
+      </form>
+
+      <div id="restOtpStep" class="hidden" style="margin-top: 14px;">
+        <p style="font-size:13.5px;margin:0 0 6px;">Nhập mã OTP 6 chữ số đã gửi tới số <b id="restOtpPhone"></b>.</p>
+        <div class="otp-inputs" data-otp-group="restaurant">
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 1" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 2" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 3" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 4" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 5" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 6" />
+        </div>
+        <div class="app-actions">
+          <button type="button" id="restVerifyBtn" class="auth-submit-btn" style="flex:1;">Xác thực OTP để sang Bước 2</button>
+          <button type="button" id="restResendBtn" class="auth-secondary-btn">Gửi lại</button>
+        </div>
+      </div>
+
+      <div id="restKycStep" class="hidden">
+        <p style="font-size:13.5px;color:#526458;margin:0 0 8px;">Tải lên đầy đủ 3 hồ sơ xác minh quán (JPEG, PNG hoặc PDF, tối đa 5 MB mỗi tệp):</p>
+        <div id="restKycSlots" class="kyc-upload-list"></div>
+        <button type="button" id="restKycSubmitBtn" class="auth-submit-btn">Gửi hồ sơ chờ xét duyệt</button>
+      </div>
+
+      <div id="restDoneStep" class="hidden">
+        <div class="auth-alert auth-alert--pending">
+          <b>Hồ sơ nhà hàng đã được tiếp nhận</b>
+          <p style="margin:6px 0 0;">Quán của bạn đang ở trạng thái <b>Chờ duyệt</b>. Sau khi quản trị viên kiểm tra chứng từ và phê duyệt, bạn có thể đăng nhập để thiết lập thực đơn và mở bán.</p>
+        </div>
+        <a href="/login" class="auth-submit-btn" style="display:block;text-align:center;text-decoration:none;">Về trang đăng nhập</a>
+      </div>
+
+      <div class="auth-foot-links">
+        <span>Đã có tài khoản? <a href="/login">Đăng nhập</a></span>
+        <a href="/">Về trang chủ</a>
+      </div>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset_url('js/auth-onboarding.js') }}"></script>
+{% endblock %}

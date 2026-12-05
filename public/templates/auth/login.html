@@ -1,0 +1,97 @@
+{% extends "layouts/base.html" %}
+{% block title %}Đăng nhập — Lá Bếp{% endblock %}
+{% block body_class %}page-auth{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ asset_url('css/auth-onboarding.css') }}" />
+{% endblock %}
+{% block body %}
+<div class="auth-split">
+  <aside class="auth-aside">
+    <a class="logo" href="/">
+      <svg class="brand-leaf" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M20 4C11.5 4 5.5 9.2 5.5 16.5c0 1.4.3 2.5.3 2.5s1.1.3 2.5.3C15.6 19.3 20 13.3 20 4Z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+        <path d="M5 20c3.2-3.5 7.1-6.8 11.5-9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <span>lá<span>bếp</span><span class="brand-dot">.</span></span>
+    </a>
+    <div class="auth-aside-copy">
+      <h1>Một tài khoản cho mọi hành trình ẩm thực</h1>
+      <p>Đăng nhập bằng số điện thoại để đặt món, quản lý thực đơn quán hoặc nhận cuốc giao hàng cùng Lá Bếp.</p>
+      <ul class="auth-perks">
+        <li>Xác thực số điện thoại nhanh chóng bằng mã OTP 6 chữ số.</li>
+        <li>Đối tác tài xế và nhà hàng được duyệt hồ sơ minh bạch, rõ ràng.</li>
+        <li>Theo dõi trạng thái đơn và ví nội bộ theo thời gian thực.</li>
+      </ul>
+    </div>
+    <div class="auth-role-links">
+      <span>Chưa có tài khoản?</span>
+      <a class="auth-role-pill" href="/register/customer">Khách hàng</a>
+      <a class="auth-role-pill" href="/register/driver">Tài xế</a>
+      <a class="auth-role-pill" href="/register/restaurant">Nhà hàng</a>
+    </div>
+  </aside>
+
+  <main class="auth-workspace">
+    <section class="auth-card" data-auth-page="login">
+      <div class="auth-card-head">
+        <h2>Đăng nhập Lá Bếp</h2>
+        <p>Nhập số điện thoại và mật khẩu tài khoản của bạn.</p>
+      </div>
+
+      <div id="pageAuthAlert" class="auth-alert hidden" role="alert"></div>
+
+      <form id="pageLoginForm">
+        <div class="auth-field">
+          <label for="pageLoginPhone">Số điện thoại</label>
+          <input id="pageLoginPhone" name="phone_number" type="text" placeholder="0901234567" autocomplete="username" required />
+        </div>
+        <div class="auth-field">
+          <label for="pageLoginPassword">Mật khẩu</label>
+          <input id="pageLoginPassword" name="password" type="password" placeholder="Nhập mật khẩu" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="auth-submit-btn">Đăng nhập</button>
+      </form>
+
+      <div id="loginOtpBox" class="hidden" style="margin-top: 18px;">
+        <p style="font-size:13.5px;margin:0 0 8px;">Nhập mã OTP 6 số vừa gửi tới số <b id="loginOtpPhone"></b> để kích hoạt tài khoản.</p>
+        <div class="otp-inputs" data-otp-group="login">
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 1" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 2" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 3" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 4" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 5" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 6" />
+        </div>
+        <div class="app-actions">
+          <button type="button" id="loginVerifyOtpBtn" class="auth-submit-btn" style="flex:1;">Xác thực OTP</button>
+          <button type="button" id="loginResendOtpBtn" class="auth-secondary-btn">Gửi lại mã</button>
+        </div>
+      </div>
+
+      <div id="loginResubmitBox" class="hidden" style="margin-top: 18px;">
+        <p style="font-size:13.5px;margin:0 0 10px;">Bạn có thể tải lại các giấy tờ chưa đạt yêu cầu để gửi quản trị viên xét duyệt lại.</p>
+        <div id="loginResubmitSlots" class="kyc-upload-list"></div>
+        <button type="button" id="loginResubmitBtn" class="auth-submit-btn">Gửi lại hồ sơ xét duyệt</button>
+      </div>
+
+      <details style="margin-top: 18px;">
+        <summary style="cursor:pointer;font-size:12.5px;color:#5e7064;font-weight:600;">Tài khoản mẫu trải nghiệm nhanh</summary>
+        <div class="auth-form-grid" style="margin-top:10px;">
+          <button type="button" class="auth-secondary-btn" data-demo-fill="0901234567" data-demo-pass="12345678">Khách hàng (0901234567)</button>
+          <button type="button" class="auth-secondary-btn" data-demo-fill="02838229911" data-demo-pass="12345678">Chủ quán (02838229911)</button>
+          <button type="button" class="auth-secondary-btn" data-demo-fill="0909998888" data-demo-pass="12345678">Tài xế (0909998888)</button>
+          <button type="button" class="auth-secondary-btn" data-demo-fill="0900000001" data-demo-pass="12345678">Quản trị viên (0900000001)</button>
+        </div>
+      </details>
+
+      <div class="auth-foot-links">
+        <a href="/forgot-password">Quên mật khẩu?</a>
+        <span>Đăng ký mới: <a href="/register/customer">Khách hàng</a> · <a href="/register/driver">Tài xế</a> · <a href="/register/restaurant">Nhà hàng</a></span>
+      </div>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset_url('js/auth-onboarding.js') }}"></script>
+{% endblock %}

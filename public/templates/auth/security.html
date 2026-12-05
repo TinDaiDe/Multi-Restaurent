@@ -1,0 +1,103 @@
+{% extends "layouts/base.html" %}
+{% block title %}Bảo mật & Đổi số điện thoại — Lá Bếp{% endblock %}
+{% block body_class %}page-auth{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ asset_url('css/auth-onboarding.css') }}" />
+{% endblock %}
+{% block body %}
+<div class="auth-split">
+  <aside class="auth-aside">
+    <a class="logo" href="/">
+      <svg class="brand-leaf" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M20 4C11.5 4 5.5 9.2 5.5 16.5c0 1.4.3 2.5.3 2.5s1.1.3 2.5.3C15.6 19.3 20 13.3 20 4Z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+        <path d="M5 20c3.2-3.5 7.1-6.8 11.5-9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <span>lá<span>bếp</span><span class="brand-dot">.</span></span>
+    </a>
+    <div class="auth-aside-copy">
+      <h1>Bảo mật tài khoản & đổi số điện thoại</h1>
+      <p>Cập nhật số điện thoại đăng nhập mới an toàn với mật khẩu hiện tại và xác thực OTP 6 chữ số.</p>
+      <ul class="auth-perks">
+        <li>Yêu cầu mật khẩu hiện tại và OTP gửi tới số điện thoại mới.</li>
+        <li>Tự động thu hồi toàn bộ phiên đăng nhập cũ trên mọi thiết bị ngay sau khi đổi số.</li>
+        <li>Hỗ trợ các định dạng số Việt Nam (09..., +84..., khoảng trắng).</li>
+      </ul>
+    </div>
+    <div class="auth-role-links">
+      <span>Điều hướng nhanh:</span>
+      <a class="auth-role-pill" href="/">Trang chủ</a>
+      <a class="auth-role-pill is-active" href="/account/security">Bảo mật SĐT</a>
+    </div>
+  </aside>
+
+  <main class="auth-workspace">
+    <section class="auth-card" data-auth-page="account-security">
+      <div class="auth-card-head">
+        <h2>Đổi số điện thoại đăng nhập</h2>
+        <p id="secCurrentUserInfo">Kiểm tra phiên đăng nhập của bạn để cập nhật số điện thoại.</p>
+      </div>
+
+      <div id="pageAuthAlert" class="auth-alert hidden" role="alert"></div>
+
+      <div id="secLoginNotice" class="hidden">
+        <div class="auth-alert auth-alert--pending">
+          Bạn cần đăng nhập để thay đổi số điện thoại tài khoản.
+        </div>
+        <a href="/login" class="auth-submit-btn" style="display:block;text-align:center;text-decoration:none;">Đi tới trang đăng nhập</a>
+      </div>
+
+      <form id="securityPhoneForm">
+        <div class="auth-field">
+          <label for="secCurrentPass">Mật khẩu hiện tại</label>
+          <input id="secCurrentPass" name="current_password" type="password" placeholder="Nhập mật khẩu đang dùng" required />
+        </div>
+        <div class="auth-field">
+          <label for="secNewPhone">Số điện thoại mới</label>
+          <div style="display:flex;gap:8px;">
+            <input id="secNewPhone" name="new_phone_number" type="tel" placeholder="0909123456 hoặc +84909123456" required style="flex:1;" />
+            <button type="button" id="secSendOtpBtn" class="auth-secondary-btn" style="white-space:nowrap;">Gửi mã OTP</button>
+          </div>
+        </div>
+
+        <div id="secOtpStep" class="hidden" style="margin-top:12px;">
+          <p style="font-size:13.5px;margin:0 0 6px;">Nhập mã OTP 6 chữ số đã gửi tới <b id="secOtpPhone"></b>.</p>
+          <div class="otp-inputs" data-otp-group="security">
+            <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 1" />
+            <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 2" />
+            <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 3" />
+            <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 4" />
+            <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 5" />
+            <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 6" />
+          </div>
+          <button type="submit" id="secSubmitBtn" class="auth-submit-btn">Xác nhận đổi số điện thoại</button>
+        </div>
+      </form>
+
+      <form id="securityPasswordForm" style="margin-top:24px;padding-top:20px;border-top:1px solid #e4ebe0;">
+        <h3 style="margin:0 0 12px;font-size:17px;color:#143e31;">Đổi mật khẩu</h3>
+        <div class="auth-field">
+          <label for="secPwdCurrent">Mật khẩu hiện tại</label>
+          <input id="secPwdCurrent" name="current_password" type="password" placeholder="Nhập mật khẩu đang dùng" autocomplete="current-password" required />
+        </div>
+        <div class="auth-field">
+          <label for="secPwdNew">Mật khẩu mới</label>
+          <input id="secPwdNew" name="new_password" type="password" minlength="8" placeholder="Tối thiểu 8 ký tự" autocomplete="new-password" required />
+        </div>
+        <div class="auth-field">
+          <label for="secPwdConfirm">Xác nhận mật khẩu mới</label>
+          <input id="secPwdConfirm" name="confirm_password" type="password" minlength="8" placeholder="Nhập lại mật khẩu mới" autocomplete="new-password" required />
+        </div>
+        <button type="submit" id="secPwdSubmitBtn" class="auth-submit-btn">Đổi mật khẩu</button>
+      </form>
+
+      <div class="auth-foot-links">
+        <a href="/login">Đăng nhập tài khoản khác</a>
+        <a href="/">Về trang chủ</a>
+      </div>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset_url('js/auth-onboarding.js') }}"></script>
+{% endblock %}

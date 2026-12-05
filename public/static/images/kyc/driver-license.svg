@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" fill="none">
+  <rect width="400" height="260" rx="16" fill="#F4F6F3" />
+  <g transform="translate(52,32)">
+    <rect width="296" height="196" rx="22" fill="#E6EAE2" />
+    <path d="M22 0H274C286.15 0 296 9.85 296 22V44H0V22C0 9.85 9.85 0 22 0Z" fill="#146345" />
+    <rect x="26" y="16" width="110" height="12" rx="6" fill="#F4C654" />
+    <rect x="228" y="14" width="42" height="16" rx="8" fill="#FFFFFF" fill-opacity="0.25" />
+    <rect x="26" y="64" width="84" height="102" rx="12" fill="#FFFFFF" />
+    <g transform="translate(-4,-4)">
+      <path d="M46 170V155C46 146 53 140 64 140H78C89 140 96 146 96 155V170H46Z" fill="#2A5844" />
+      <circle cx="71" cy="116" r="18" fill="#F2BE94" />
+      <path d="M53 113C53 101 61 95 72 95C82 95 89 101 89 112C85 107 79 104 71 104C64 104 58 108 53 113Z"
+        fill="#5D4D4B" />
+    </g>
+    <rect x="130" y="68" width="136" height="18" rx="9" fill="#8B9B91" />
+    <rect x="130" y="98" width="106" height="11" rx="5.5" fill="#A5B3AA" />
+    <rect x="130" y="118" width="90" height="11" rx="5.5" fill="#A5B3AA" />
+    <g transform="translate(130,140)">
+      <rect width="42" height="24" rx="8" fill="#146345" />
+      <text x="21" y="16" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700"
+        fill="#F4C654">A</text>
+      <circle cx="118" cy="12" r="14" stroke="#6E8276" stroke-width="3" fill="none" />
+      <circle cx="118" cy="12" r="4" fill="#6E8276" />
+      <path d="M105 12H131M118 12V25" stroke="#6E8276" stroke-width="2.5" />
+    </g>
+  </g>
+</svg>

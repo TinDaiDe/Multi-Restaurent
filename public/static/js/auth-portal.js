@@ -103,7 +103,7 @@
       btn.hidden = !hasToken;
       btn.classList.toggle("hidden", !hasToken);
     });
-    document.querySelectorAll("[data-auth-trigger]").forEach((btn) => {
+    document.querySelectorAll("[data-auth-trigger], [data-auth-login-link]").forEach((btn) => {
       btn.hidden = hasToken;
       btn.classList.toggle("hidden", hasToken);
     });
@@ -118,13 +118,34 @@
     const resp = await fetch("/api/v1/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ phone_number: username, username, password }),
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      const msg = data.detail || "Đăng nhập không thành công.";
+      const detail = data.detail;
+      const msg =
+        (typeof detail === "string" ? detail : detail?.message) ||
+        "Đăng nhập không thành công.";
+      if (detail && typeof detail === "object") {
+        try {
+          sessionStorage.setItem("labep_pending_auth", JSON.stringify(detail));
+        } catch {}
+      }
       if (errBox) {
         errBox.textContent = msg;
+        if (detail && typeof detail === "object" && detail.next_action === "VERIFY_OTP") {
+          const actionLink = document.createElement("a");
+          actionLink.href = `/login?phone=${encodeURIComponent(detail.phone_number || username)}&step=otp`;
+          actionLink.textContent = " Xác thực OTP ngay →";
+          actionLink.style.cssText = "display:inline-block;margin-left:6px;font-weight:700;color:#146345;text-decoration:underline;";
+          errBox.appendChild(actionLink);
+        } else if (detail && typeof detail === "object" && detail.account_status === "REJECTED") {
+          const actionLink = document.createElement("a");
+          actionLink.href = `/login?phone=${encodeURIComponent(detail.phone_number || username)}&step=resubmit`;
+          actionLink.textContent = " Cập nhật hồ sơ KYC →";
+          actionLink.style.cssText = "display:inline-block;margin-left:6px;font-weight:700;color:#146345;text-decoration:underline;";
+          errBox.appendChild(actionLink);
+        }
         errBox.classList.remove("hidden");
       }
       showBannerToast(msg, true);
@@ -135,7 +156,7 @@
     showBannerToast(`✓ Xin chào ${data.user?.full_name || username}!`);
     const target = ROLE_REDIRECT[data.user?.role] || targetUrlOverride;
     if (target && target !== window.location.pathname) {
-      window.location.href = target;
+      window.location.replace(target);
     } else {
       window.location.reload();
     }
@@ -258,7 +279,7 @@
           showBannerToast("✓ Tạo tài khoản & đăng nhập thành công!");
           const target = ROLE_REDIRECT[data.user?.role] || "/";
           if (target !== window.location.pathname)
-            window.location.href = target;
+            window.location.replace(target);
           else window.location.reload();
         } catch {
           showBannerToast("Lỗi kết nối máy chủ.", true);
@@ -268,7 +289,7 @@
 
     document.querySelectorAll("[data-auth-trigger]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.getElementById("modal_login")?.showModal();
+        window.location.href = "/login";
       });
     });
     document.querySelectorAll("[data-auth-logout]").forEach((btn) => {
@@ -278,7 +299,10 @@
     window.App?.ui?.syncAccount();
     const params = new URLSearchParams(window.location.search);
     if (params.get("login") === "1") {
-      if (!getToken()) loginModal?.showModal();
+      if (!getToken()) {
+        window.location.replace("/login");
+        return;
+      }
       params.delete("login");
       const nextUrl =
         window.location.pathname +

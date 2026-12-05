@@ -1,8 +1,13 @@
 class MerchantPortal {
   constructor(root) {
     this.root = root;
-    this.page = 1;
-    this.orderFilters = {status: "ACTIVE", from_date: "", to_date: ""};
+    const sp = new URLSearchParams(location.search);
+    this.page = Math.max(1, Number(sp.get("page")) || 1);
+    this.orderFilters = {
+      status: sp.has("status") ? sp.get("status") : "ACTIVE",
+      from_date: sp.get("from_date") || "",
+      to_date: sp.get("to_date") || "",
+    };
     this.path = location.pathname.split("/").pop();
     this.activeStage = null;
     this.lastOrdersData = null;
@@ -74,6 +79,20 @@ class MerchantPortal {
     }
   }
   async orders() {
+    const syncUrl = () => {
+      const sp = new URLSearchParams();
+      if (this.orderFilters.status && this.orderFilters.status !== "ACTIVE") {
+        sp.set("status", this.orderFilters.status);
+      } else if (this.orderFilters.status === "") {
+        sp.set("status", "");
+      }
+      if (this.orderFilters.from_date) sp.set("from_date", this.orderFilters.from_date);
+      if (this.orderFilters.to_date) sp.set("to_date", this.orderFilters.to_date);
+      if (this.page > 1) sp.set("page", String(this.page));
+      const next = location.pathname + (sp.toString() ? "?" + sp.toString() : "");
+      history.replaceState(null, "", next);
+    };
+    syncUrl();
     const q = new URLSearchParams({page: this.page, page_size: 20});
     Object.entries(this.orderFilters).forEach(([k,v]) => { if(v) q.set(k,v); });
     const [data, context] = await Promise.all([
@@ -241,7 +260,7 @@ class MerchantPortal {
       App.api.get("/api/v1/merchant/dishes"),
       App.api.get("/api/v1/merchant/categories"),
     ]);
-    this.root.innerHTML = `<div class="app-row"><h1>Quản lý thực đơn</h1><div class="app-actions" style="margin-top:0"><button class="app-primary" data-add>Thêm món</button><button data-category-add>Thêm danh mục</button></div></div><section class="app-panel"><h2>Danh mục món</h2>${cats.categories.map(c => `<div class="app-row"><div><b>${View.escape(c.name)}</b> <span class="app-muted">(${c.dish_count} món)</span></div><div class="app-actions" style="margin-top:0"><button data-category-edit="${c.id}">Sửa danh mục</button><button class="app-danger-soft" data-category-delete="${c.id}">Xóa danh mục</button></div></div>`).join("")}</section><div class="app-panel app-overflow"><table class="app-table"><thead><tr><th>Món</th><th>Danh mục</th><th>Giá</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${data.dishes.map((d) => `<tr><td><div class="menu-dish-cell">${App.ui.foodImage(d.image_url,d.name,"dish-thumbnail")}<span>${View.escape(d.name)}</span></div></td><td>${View.escape(d.category)}</td><td>${View.money(d.price)}</td><td><span class="app-badge menu-status-badge ${d.is_available ? "app-badge--done" : "app-badge--cancelled"}">${d.is_available ? "Đang bán" : "Tạm hết"}</span></td><td><div class="menu-actions-grid"><button data-toggle="${d.id}">${d.is_available ? "Khóa món" : "Mở bán"}</button><button data-edit="${d.id}">Sửa</button><button class="app-danger-soft" data-delete="${d.id}">Xóa</button></div></td></tr>`).join("")}</tbody></table></div>`;
+    this.root.innerHTML = `<div class="app-row"><h1>Quản lý thực đơn</h1><div class="app-actions" style="margin-top:0"><button class="app-primary" data-add>Thêm món</button><button data-category-add>Thêm danh mục</button></div></div><section class="app-panel"><h2>Danh mục món</h2>${cats.categories.map(c => `<div class="app-row"><div><b>${View.escape(c.name)}</b> <span class="app-muted">(${c.dish_count} món)</span></div><div class="app-actions" style="margin-top:0"><button data-category-edit="${c.id}">Sửa danh mục</button><button class="app-danger-soft" data-category-delete="${c.id}">Xóa danh mục</button></div></div>`).join("")}</section><div class="app-panel app-overflow"><table class="app-table app-table--cards"><thead><tr><th>Món</th><th>Danh mục</th><th>Giá</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${data.dishes.map((d) => `<tr><td data-label="Món"><div class="menu-dish-cell">${App.ui.foodImage(d.image_url,d.name,"dish-thumbnail")}<span>${View.escape(d.name)}</span></div></td><td data-label="Danh mục">${View.escape(d.category)}</td><td data-label="Giá">${View.money(d.price)}</td><td data-label="Trạng thái"><span class="app-badge menu-status-badge ${d.is_available ? "app-badge--done" : "app-badge--cancelled"}">${d.is_available ? "Đang bán" : "Tạm hết"}</span></td><td data-label="Thao tác"><div class="menu-actions-grid"><button data-toggle="${d.id}">${d.is_available ? "Khóa món" : "Mở bán"}</button><button data-edit="${d.id}">Sửa</button><button class="app-danger-soft" data-delete="${d.id}">Xóa</button></div></td></tr>`).join("")}</tbody></table></div>`;
     this.root.onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;

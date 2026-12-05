@@ -60,7 +60,9 @@ class DriverPortal {
     this.renderSelection();this.drawMap();
   }
   async buildLiveShell() {
-    this.root.innerHTML=`<div class="driver-console"><header class="driver-console-heading"><div><span class="portal-overline">KHÔNG GIAN TÀI XẾ</span><h1>Cuốc giao hàng của bạn</h1></div><div class="driver-console-meta"><p data-wallet></p><p data-live-status class="app-muted" aria-live="polite">Đang kết nối trực tuyến…</p></div></header><p data-driver-notice class="driver-notice" role="status" hidden></p><div class="driver-dispatch-grid"><aside class="driver-offer-pane" aria-label="Danh sách cuốc có thể nhận"><div class="driver-pane-heading"><h2>Cuốc có thể nhận</h2><span data-offer-count class="driver-count">0</span></div><p data-offer-context class="app-muted">Chọn một cuốc để xem điểm lấy, điểm giao và tiền cước.</p><div data-dispatch-warning class="driver-assignment-warning" role="alert" hidden></div><div data-offers></div></aside><section class="driver-trip-pane" aria-label="Bản đồ và chi tiết cuốc"><div data-route-summary></div><section class="live-map-shell"><div class="map-toolbar"><button type="button" data-map-fit>Xem toàn tuyến</button><button type="button" data-map-locate>Về vị trí của tôi</button><button type="button" data-map-expand aria-pressed="false">Phóng to bản đồ</button><button type="button" data-map-gps>Lấy lại GPS</button><button type="button" data-route-retry>Tải lại tuyến</button></div><div id="driverLiveMap" class="live-map"></div><p data-route-status aria-live="polite">Chọn một cuốc để xem tuyến đường.</p></section><div class="driver-gps-line" data-gps>Đang chờ vị trí thiết bị. Cho phép GPS để nhận cuốc gần bạn.</div><div data-live></div></section></div></div>`;
+    const isActiveView = this.view === 'active';
+    const headingTitle = isActiveView ? 'Chuyến đang giao' : 'Bảng nhận cuốc';
+    this.root.innerHTML=`<div class="driver-console ${isActiveView ? 'is-active-view' : ''}"><header class="driver-console-heading"><div><span class="portal-overline">KHÔNG GIAN TÀI XẾ</span><h1>${headingTitle}</h1></div><div class="driver-console-meta"><p data-wallet></p><p data-live-status class="app-muted" aria-live="polite">Đang kết nối trực tuyến…</p></div></header><p data-driver-notice class="driver-notice" role="status" hidden></p><div class="driver-dispatch-grid"><aside class="driver-offer-pane" aria-label="Danh sách cuốc có thể nhận" ${isActiveView ? 'hidden' : ''}><div class="driver-pane-heading"><h2>Cuốc có thể nhận</h2><span data-offer-count class="driver-count">0</span></div><p data-offer-context class="app-muted">Chọn một cuốc để xem điểm lấy, điểm giao và tiền cước.</p><div data-dispatch-warning class="driver-assignment-warning" role="alert" hidden></div><div data-offers></div></aside><section class="driver-trip-pane" aria-label="Bản đồ và chi tiết cuốc"><div data-route-summary></div><section class="live-map-shell"><div class="map-toolbar"><button type="button" data-map-fit>Xem toàn tuyến</button><button type="button" data-map-locate>Về vị trí của tôi</button><button type="button" data-map-expand aria-pressed="false">Phóng to bản đồ</button><button type="button" data-map-gps>Lấy lại GPS</button><button type="button" data-route-retry>Tải lại tuyến</button></div><div id="driverLiveMap" class="live-map"></div><p data-route-status aria-live="polite">Chọn một cuốc để xem tuyến đường.</p></section><div class="driver-gps-line" data-gps>Đang chờ vị trí thiết bị. Cho phép GPS để nhận cuốc gần bạn.</div><div data-live></div></section></div></div>`;
     this.map=new App.MapCanvas(this.root.querySelector('#driverLiveMap'));await this.map.ready;
     const shell=this.root.querySelector('.live-map-shell'),expand=this.root.querySelector('[data-map-expand]');
     const resize=()=>{const open=shell.classList.toggle('is-expanded');expand.textContent=open?'Thu nhỏ bản đồ':'Phóng to bản đồ';expand.setAttribute('aria-pressed',String(open));setTimeout(()=>this.map.resize(),0);};
@@ -84,6 +86,8 @@ class DriverPortal {
         if(!this.trip)return;
         if(b.dataset.step)await this.action(()=>App.api.patch(`/api/v1/driver/orders/${t.order_id}/step`,{step:b.dataset.step}));
         else if(b.hasAttribute('data-complete'))this.completeDialog(t);
+        else if(b.hasAttribute('data-release'))this.releaseDialog(t);
+        else if(b.hasAttribute('data-fail'))this.failDialog(t);
       });
     };
   }
@@ -111,17 +115,23 @@ class DriverPortal {
   }
   displayTrip() {
     if(this.trip)return this.trip;
+    if(this.view==='active')return null;
     const o=this.offers.find(x=>x.order_id===this.selectedOfferId);if(!o)return null;
     return {...o,preview:true,pickup:{name:o.restaurant_name,address:o.pickup_address,latitude:o.pickup_latitude,longitude:o.pickup_longitude},dropoff:{address:o.delivery_address,latitude:o.dropoff_latitude,longitude:o.dropoff_longitude},cod_amount_due:o.cod_amount};
   }
   km(value){return value==null?'Chưa có GPS':Number(value).toLocaleString('vi-VN',{maximumFractionDigits:2})+' km';}
   renderSelection() {
     const t=this.displayTrip(),box=this.root.querySelector('[data-live]');
-    const signature=JSON.stringify(t);if(this.selectionMarkup===signature)return;this.selectionMarkup=signature;
+    const signature=JSON.stringify({view:this.view,t});if(this.selectionMarkup===signature)return;this.selectionMarkup=signature;
     this.root.querySelector('[data-route-summary]').innerHTML=t?`<div class="driver-fare-grid"><section><span>Quán → khách</span><b data-delivery-distance>${this.km(t.delivery_distance_km)}</b><small>Quãng đường lưu theo đơn (ước tính)</small></section><section><span>Cước giao hàng</span><b>${View.money(t.delivery_fee)}</b><small>Đã chốt theo đơn</small></section><section><span>Thu tại khách</span><b class="driver-cod-label">${this.codLabel(t)}</b><small>${View.escape(View.label(t.payment_method))}</small></section><section class="driver-net"><span>Thu nhập dự kiến</span><b>${View.money(t.estimated_net_earning)}</b><small>Sau hoa hồng, gồm thưởng</small></section></div>`:'';
-    if(!t){box.innerHTML='<div class="driver-empty-detail"><h2>Chọn cuốc để xem hành trình</h2><p>Điểm lấy món, điểm giao, số km và tiền cước sẽ hiện ở đây.</p></div>';return;}
+    if(!t){
+      box.innerHTML=this.view==='active'
+        ?'<div class="driver-empty-detail"><h2>Hiện chưa có chuyến đang giao</h2><p>Khi bạn nhận một cuốc từ bảng điều phối, lộ trình lấy món và giao khách sẽ hiển thị tại đây.</p><div class="app-actions" style="justify-content:center;margin-top:14px;"><a href="/driver/order-board" class="app-button app-primary">Về bảng nhận cuốc</a></div></div>'
+        :'<div class="driver-empty-detail"><h2>Chọn cuốc để xem hành trình</h2><p>Điểm lấy món, điểm giao, số km và tiền cước sẽ hiện ở đây.</p></div>';
+      return;
+    }
     const ready=['READY_FOR_PICKUP','WAITING_FOR_DRIVER'].includes(t.internal_status);
-    box.innerHTML=`<article class="driver-trip-detail" data-selected-order="${t.order_id}"><header class="driver-trip-heading"><div><span class="driver-state-pill">${t.preview?'XEM TRƯỚC • CHƯA NHẬN':'CHUYẾN ĐANG THỰC HIỆN'}</span><h2>${View.escape(t.order_code)}</h2></div><span>${t.preview?'Chọn Nhận cuốc ở danh sách để bắt đầu':View.escape(View.label(t.step))}</span></header><div class="driver-address-grid"><section class="driver-address-card"><span class="driver-address-label">01 · ĐIỂM LẤY MÓN</span><h3>${View.escape(t.pickup.name)}</h3><p>${View.escape(t.pickup.address)}</p><div class="app-row"><button type="button" data-focus-target="pickup">Xem điểm lấy món</button>${t.pickup.phone?`<a href="tel:${View.escape(t.pickup.phone)}">Gọi quán</a>`:''}</div></section><section class="driver-address-card"><span class="driver-address-label">02 · ĐIỂM GIAO HÀNG</span>${t.dropoff.customer_name?`<h3>${View.escape(t.dropoff.customer_name)}</h3>`:''}<p>${View.escape(t.dropoff.address)}</p><div class="app-row"><button type="button" data-focus-target="dropoff">Xem điểm giao</button>${t.dropoff.phone?`<a href="tel:${View.escape(t.dropoff.phone)}">Gọi khách</a>`:''}</div></section></div><details class="driver-fare-breakdown"><summary>Chi tiết tiền cước và thu nhập</summary><p>Cước ${View.money(t.delivery_fee)} − hoa hồng ${View.money(t.platform_commission)} + thưởng ${View.money(t.driver_bonus)} = <strong>${View.money(t.estimated_net_earning)}</strong></p><p class="app-muted">Tuyến đường và thời gian OSRM mang tính tham khảo; không tự thay đổi cước của đơn.</p></details>${t.preview?`<p class="app-muted">Tài xế → quán: ${this.km(t.distance_to_pickup_km)} (khoảng cách địa lý).</p>`:`<section class="driver-order-items"><h3>Món cần giao</h3>${t.items.map(i=>`<p>${i.quantity} × ${View.escape(i.name)} ${i.note?'• '+View.escape(i.note):''}</p>`).join('')}${t.dropoff.note?`<p><strong>Ghi chú:</strong> ${View.escape(t.dropoff.note)}</p>`:''}</section><div class="driver-step-actions">${t.step==='ASSIGNED'?'<button class="app-primary" data-step="ARRIVED_AT_STORE">Đã tới quán</button>':t.step==='ARRIVED_AT_STORE'?`<button class="app-primary" data-step="PICKED_UP" ${ready?'':'disabled'}>Đã lấy món</button>${ready?'':'<span>Đang chờ quán báo món sẵn sàng.</span>'}`:t.step==='PICKED_UP'?'<button class="app-primary" data-complete>Xác nhận giao thành công</button>':''}</div>`}</article>`;
+    box.innerHTML=`<article class="driver-trip-detail" data-selected-order="${t.order_id}"><header class="driver-trip-heading"><div><span class="driver-state-pill">${t.preview?'XEM TRƯỚC • CHƯA NHẬN':'CHUYẾN ĐANG THỰC HIỆN'}</span><h2>${View.escape(t.order_code)}</h2></div><span>${t.preview?'Chọn Nhận cuốc ở danh sách để bắt đầu':View.escape(View.label(t.step))}</span></header><div class="driver-address-grid"><section class="driver-address-card"><span class="driver-address-label">01 · ĐIỂM LẤY MÓN</span><h3>${View.escape(t.pickup.name)}</h3><p>${View.escape(t.pickup.address)}</p><div class="app-row"><button type="button" data-focus-target="pickup">Xem điểm lấy món</button>${t.pickup.phone?`<a href="tel:${View.escape(t.pickup.phone)}">Gọi quán</a>`:''}</div></section><section class="driver-address-card"><span class="driver-address-label">02 · ĐIỂM GIAO HÀNG</span>${t.dropoff.customer_name?`<h3>${View.escape(t.dropoff.customer_name)}</h3>`:''}<p>${View.escape(t.dropoff.address)}</p><div class="app-row"><button type="button" data-focus-target="dropoff">Xem điểm giao</button>${t.dropoff.phone?`<a href="tel:${View.escape(t.dropoff.phone)}">Gọi khách</a>`:''}</div></section></div><details class="driver-fare-breakdown"><summary>Chi tiết tiền cước và thu nhập</summary><p>Cước ${View.money(t.delivery_fee)} − hoa hồng ${View.money(t.platform_commission)} + thưởng ${View.money(t.driver_bonus)} = <strong>${View.money(t.estimated_net_earning)}</strong></p><p class="app-muted">Tuyến đường và thời gian OSRM mang tính tham khảo; không tự thay đổi cước của đơn.</p></details>${t.preview?`<p class="app-muted">Tài xế → quán: ${this.km(t.distance_to_pickup_km)} (khoảng cách địa lý).</p>`:`<section class="driver-order-items"><h3>Món cần giao</h3>${t.items.map(i=>`<p>${i.quantity} × ${View.escape(i.name)} ${i.note?'• '+View.escape(i.note):''}</p>`).join('')}${t.dropoff.note?`<p><strong>Ghi chú:</strong> ${View.escape(t.dropoff.note)}</p>`:''}</section><div class="driver-step-actions">${t.step==='ASSIGNED'?'<button type="button" class="app-primary" data-step="ARRIVED_AT_STORE">Đã tới quán</button><button type="button" class="app-danger-soft" data-release>Nhả cuốc</button>':t.step==='ARRIVED_AT_STORE'?`<button type="button" class="app-primary" data-step="PICKED_UP" ${ready?'':'disabled'}>Đã lấy món</button><button type="button" class="app-danger-soft" data-release>Nhả cuốc</button>${ready?'':'<span>Đang chờ quán báo món sẵn sàng.</span>'}`:t.step==='PICKED_UP'?'<button type="button" class="app-primary" data-complete>Xác nhận giao thành công</button><button type="button" class="app-danger-soft" data-fail>Báo giao thất bại</button>':''}</div>`}</article>`;
   }
   async respond(orderId,action) {
     if(this.mutating)return;
@@ -133,7 +143,8 @@ class DriverPortal {
     else View.toast('Đã từ chối cuốc.');
   }
   completeDialog(t) {
-    const dialog=View.dialog('Xác nhận giao thành công',`<p>${View.escape(t.order_code)} • ${this.codLabel(t)}</p><form>${t.cod_amount_due>0?'<label class="app-option"><input type="checkbox" name="cod_collected" required> Tôi đã thu đủ tiền COD</label>':''}<label class="app-field">Ảnh giao hàng ${t.payment_method==='COD'?'(tùy chọn)':'(bắt buộc)'}<input type="file" name="proof" accept="image/jpeg,image/png,image/webp" ${t.payment_method==='COD'?'':'required'}></label><button type="submit">Hoàn tất giao hàng</button></form>`);
+    const dialog=View.dialog('Xác nhận giao thành công',`<p>${View.escape(t.order_code)} • ${this.codLabel(t)}</p><form>${t.cod_amount_due>0?'<label class="app-option"><input type="checkbox" name="cod_collected" required> Tôi đã thu đủ tiền COD</label>':''}<div class="app-field"><span>Ảnh giao hàng ${t.payment_method==='COD'?'(tùy chọn)':'(bắt buộc)'}</span>${View.uploadControl({name:'proof',accept:'image/jpeg,image/png,image/webp',required:t.payment_method!=='COD'})}</div><button type="submit">Hoàn tất giao hàng</button></form>`);
+    View.wireUploadControls(dialog);
     dialog.querySelector('form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;View.run(e.submitter,async()=>{
       const fd=new FormData();fd.append('cod_collected',f.elements.cod_collected?.checked?'true':'false');if(f.elements.proof.files[0])fd.append('proof',f.elements.proof.files[0]);
       await this.action(()=>App.api.post(`/api/v1/driver/orders/${t.order_id}/complete`,fd));dialog.close();
@@ -143,6 +154,39 @@ class DriverPortal {
       await this.sendGps();await this.refresh();
     });};
   }
+  releaseDialog(t) {
+    const dialog=View.dialog('Nhả cuốc giao hàng',`<p>${View.escape(t.order_code)} • ${View.escape(t.pickup.name)}</p><p class="app-muted">Chỉ nhả cuốc khi bạn chưa lấy món và gặp sự cố bất khả kháng. Đơn sẽ được điều phối lại cho tài xế khác.</p><form>${View.field('Lý do nhả cuốc','reason','','text','minlength="3" maxlength="255" placeholder="Ví dụ: Xe hỏng, quá tải, quán quá đông..." required')}<div class="app-dialog-actions"><button type="button" data-close-dialog>Hủy</button><button type="submit" class="app-danger-soft">Xác nhận nhả cuốc</button></div></form>`);
+    dialog.querySelector('[data-close-dialog]').onclick=()=>dialog.close();
+    dialog.querySelector('form').onsubmit=e=>{e.preventDefault();const reason=e.currentTarget.elements.reason.value.trim();View.run(e.submitter,async()=>{
+      await this.action(()=>App.api.post(`/api/v1/driver/orders/${t.order_id}/release`,{reason}));
+      dialog.close();
+      history.replaceState(null,'','/driver/order-board');App.ui.syncAccount();
+      const notice=this.root.querySelector('[data-driver-notice]');notice.hidden=false;notice.textContent=`Đã nhả cuốc ${t.order_code}. Đơn đã được trả về hàng đợi điều phối.`;
+      View.toast('Đã nhả cuốc thành công.');
+      await this.refresh();
+    });};
+  }
+  failDialog(t) {
+    const dialog=View.dialog('Báo giao thất bại',`<p>${View.escape(t.order_code)} • ${View.escape(t.dropoff.address)}</p><form>${View.field('Lý do giao thất bại','reason','','text','minlength="3" maxlength="255" placeholder="Ví dụ: Khách không nghe máy sau 3 lần gọi, sai địa chỉ..." required')}<div class="app-field"><span>Ảnh minh chứng tại điểm giao (tùy chọn)</span>${View.uploadControl({name:'proof',accept:'image/jpeg,image/png,image/webp'})}</div><div class="app-dialog-actions"><button type="button" data-close-dialog>Hủy</button><button type="submit" class="app-danger-soft">Xác nhận giao thất bại</button></div></form>`);
+    View.wireUploadControls(dialog);
+    dialog.querySelector('[data-close-dialog]').onclick=()=>dialog.close();
+    dialog.querySelector('form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;View.run(e.submitter,async()=>{
+      const fd=new FormData();fd.append('reason',f.elements.reason.value.trim());if(f.elements.proof?.files[0])fd.append('proof',f.elements.proof.files[0]);
+      await this.action(()=>App.api.post(`/api/v1/driver/orders/${t.order_id}/fail`,fd));
+      dialog.close();
+      history.replaceState(null,'','/driver/order-board');App.ui.syncAccount();
+      const notice=this.root.querySelector('[data-driver-notice]');notice.hidden=false;notice.textContent=`Đã ghi nhận giao thất bại cho đơn ${t.order_code}.`;
+      View.toast('Đã gửi báo cáo giao thất bại.');
+      await this.refresh();
+    });};
+  }
+  geoErrorMessage(err) {
+    const code=err?.code;
+    if(code===1)return 'Bạn đã từ chối quyền truy cập vị trí. Hãy bật định vị (GPS) trong cài đặt trình duyệt.';
+    if(code===2)return 'Không thể xác định vị trí hiện tại. Hãy kiểm tra tín hiệu GPS hoặc kết nối mạng.';
+    if(code===3)return 'Hết thời gian chờ lấy vị trí GPS. Vui lòng thử lại.';
+    return 'Không lấy được vị trí GPS. Vui lòng kiểm tra quyền định vị trên thiết bị.';
+  }
   recordPosition(p) {
     this.latest={latitude:p.coords.latitude,longitude:p.coords.longitude,heading:p.coords.heading,speed_kmh:p.coords.speed==null?null:Math.min(300,p.coords.speed*3.6),accuracy_m:Math.min(5000,p.coords.accuracy)};
     this.latestAt=Date.now();this.root.querySelector('[data-gps]').textContent=`Vị trí thiết bị đã cập nhật • độ chính xác khoảng ${Math.round(p.coords.accuracy)} m`;
@@ -150,12 +194,12 @@ class DriverPortal {
   }
   async locateOnce() {
     if(!navigator.geolocation)throw new Error('Thiết bị chưa hỗ trợ định vị.');
-    const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:15000,maximumAge:5000}));
+    const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,err=>reject(new Error(this.geoErrorMessage(err))),{enableHighAccuracy:true,timeout:15000,maximumAge:5000}));
     this.recordPosition(p);await this.sendGps();if(this.map)this.map.pan(this.latest);
   }
   startGps() {
     if(!navigator.geolocation){View.toast('Thiết bị không hỗ trợ GPS.');return;}
-    this.watch=navigator.geolocation.watchPosition(p=>this.recordPosition(p),e=>View.toast('Không lấy được GPS: '+e.message),{enableHighAccuracy:true,maximumAge:5000});
+    this.watch=navigator.geolocation.watchPosition(p=>this.recordPosition(p),e=>{const msg=this.geoErrorMessage(e);const gpsEl=this.root.querySelector('[data-gps]');if(gpsEl)gpsEl.textContent=msg;View.toast(msg);},{enableHighAccuracy:true,maximumAge:5000});
     this.gpsTimer=setInterval(()=>this.sendGps(),Math.max(1000,this.config.driver_gps_interval_sec*1000));
   }
   async sendGps() {
