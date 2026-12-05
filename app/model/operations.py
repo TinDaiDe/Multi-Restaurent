@@ -14,6 +14,7 @@ from sqlalchemy import (
     Numeric,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -253,3 +254,69 @@ class PaymentIntent(Base):
     used_order_id = Column(
         BigInteger, ForeignKey("orders.id", ondelete="RESTRICT"), nullable=True
     )
+
+
+class OtpVerification(Base):
+    """Stores time-limited 6-digit phone OTP codes for registration and password reset."""
+
+    __tablename__ = "otp_verifications"
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('REGISTER', 'RESET_PASSWORD', 'CHANGE_PHONE')",
+            name="ck_otp_purpose",
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_otp_attempts_nonneg"),
+        Index(
+            "idx_otp_phone_purpose",
+            "phone_number",
+            "purpose",
+            "is_used",
+            "expires_at",
+        ),
+        Index("idx_otp_ip_created", "ip_digest", "created_at"),
+    )
+
+    otp_id = Column(BigInteger, primary_key=True, autoincrement=True)
+    phone_number = Column(String(20), nullable=False)
+    otp_code = Column(String(6), nullable=False)
+    purpose = Column(String(20), nullable=False)
+    ip_digest = Column(String(64), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    is_used = Column(Boolean, nullable=False, default=False)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class VerificationDocument(Base):
+    """Stores partner KYC documents uploaded during registration or offline onboarding."""
+
+    __tablename__ = "verification_documents"
+    __table_args__ = (
+        CheckConstraint(
+            "doc_type IN ('CCCD_FRONT','CCCD_BACK','CCCD','DRIVER_LICENSE','VEHICLE_REG','BUSINESS_LICENSE','FOOD_SAFETY_CERT','STORE_PHOTO')",
+            name="ck_verification_doc_type",
+        ),
+        CheckConstraint(
+            "review_status IN ('PENDING','APPROVED','REJECTED')",
+            name="ck_verification_review_status",
+        ),
+        CheckConstraint("size_bytes > 0", name="ck_verification_size_positive"),
+        Index("idx_verification_docs_user_status", "user_id", "review_status"),
+    )
+
+    doc_id = Column(BigInteger, primary_key=True, autoincrement=True)
+    user_id = Column(
+        BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    doc_type = Column(String(30), nullable=False)
+    file_path = Column(String(500), nullable=False)
+    mime_type = Column(String(100), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    digest = Column(String(64), nullable=True)
+    review_status = Column(String(20), nullable=False, default="PENDING")
+    reject_reason = Column(Text, nullable=True)
+    reviewed_by = Column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
