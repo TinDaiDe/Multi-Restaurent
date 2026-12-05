@@ -149,7 +149,12 @@ def open_assignment(db, driver_id):
     return (
         db.scalar(
             select(Order.id)
-            .where(Order.driver_id == driver_id, Order.status.not_in(TERMINAL))
+            .outerjoin(Delivery, Delivery.order_id == Order.id)
+            .where(
+                Order.driver_id == driver_id,
+                Order.status.not_in(TERMINAL),
+                or_(Delivery.id.is_(None), Delivery.status != DeliveryStatus.FAILED),
+            )
             .limit(1)
         )
         is not None
@@ -416,12 +421,34 @@ def issue_offers(db, driver):
             tier_order_ids = [item[2] for item in candidates[:remaining]]
 
         for order_id in tier_order_ids:
+            order = db.scalar(
+                select(Order)
+                .where(Order.id == order_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            delivery = db.scalar(
+                select(Delivery)
+                .where(Delivery.order_id == order_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if (
+                order is None
+                or order.driver_id is not None
+                or order.status not in DISPATCHABLE
+                or delivery is None
+                or delivery.driver_id is not None
+                or delivery.status != DeliveryStatus.BROADCASTING
+            ):
+                continue
+            gen = order.dispatch_generation
             db.execute(
                 insert(DriverOffer)
                 .values(
                     order_id=order_id,
                     driver_id=driver.id,
-                    dispatch_generation=db.get(Order, order_id).dispatch_generation,
+                    dispatch_generation=gen,
                     status="OFFERED",
                     expires_at=now + timedelta(seconds=cfg["driver_offer_timeout_sec"]),
                 )
@@ -430,14 +457,11 @@ def issue_offers(db, driver):
                     set_={
                         "status": "OFFERED",
                         "responded_at": None,
-                        "dispatch_generation": db.get(
-                            Order, order_id
-                        ).dispatch_generation,
+                        "dispatch_generation": gen,
                         "expires_at": now
                         + timedelta(seconds=cfg["driver_offer_timeout_sec"]),
                     },
-                    where=DriverOffer.dispatch_generation
-                    < db.get(Order, order_id).dispatch_generation,
+                    where=DriverOffer.dispatch_generation < gen,
                 )
             )
             created_ids.append(order_id)
@@ -446,11 +470,21 @@ def issue_offers(db, driver):
 
 def dispatch_order_to_nearby_drivers(db, order_id: int) -> list[int]:
     """Push-dispatch an order to online fresh-GPS drivers (3.0 km primary, 5.0 km fallback)."""
-    order = db.get(Order, order_id)
+    order = db.scalar(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if order is None or order.driver_id is not None or order.status not in DISPATCHABLE:
         return []
     restaurant = db.get(Restaurant, order.restaurant_id)
-    delivery = db.scalar(select(Delivery).where(Delivery.order_id == order.id))
+    delivery = db.scalar(
+        select(Delivery)
+        .where(Delivery.order_id == order.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if (
         not restaurant
         or not restaurant.is_active
@@ -1085,6 +1119,7 @@ def progress(db, user, order_id, step, *, cod_collected=False, proof_name=None):
     order, driver, delivery = owned_trip_locked(db, user, order_id)
     if order.status in TERMINAL:
         raise HTTPException(409, "Đơn đã kết thúc.")
+    geofence_warning = None
     if step == "ARRIVED_AT_STORE":
         if delivery.picked_up_at:
             raise HTTPException(409, "Không thể lùi tiến trình sau khi lấy hàng.")
@@ -1092,6 +1127,29 @@ def progress(db, user, order_id, step, *, cod_collected=False, proof_name=None):
             raise HTTPException(409, "Cuốc xe chưa được phân công hợp lệ.")
         if delivery.arrived_at_store_at:
             return {"trip": trip_data(order), "idempotent": True}
+        if (
+            fresh_gps(driver)
+            and order.restaurant
+            and order.restaurant.latitude is not None
+            and order.restaurant.longitude is not None
+        ):
+            dist_m = (
+                distance_km(
+                    driver.current_latitude,
+                    driver.current_longitude,
+                    order.restaurant.latitude,
+                    order.restaurant.longitude,
+                )
+                * 1000.0
+            )
+            radius_m = get_dispatch_config(db)["geofence_arrival_radius_m"]
+            if dist_m > max(radius_m * 4, 2000.0):
+                raise HTTPException(
+                    409,
+                    f"Tài xế đang cách quán {int(dist_m)}m. Vui lòng di chuyển đến gần quán hơn.",
+                )
+            if dist_m > radius_m:
+                geofence_warning = f"Cách quán {int(dist_m)}m (ngưỡng {int(radius_m)}m)"
         delivery.arrived_at_store_at = utcnow()
     elif step == "PICKED_UP":
         if delivery.picked_up_at:
@@ -1106,13 +1164,16 @@ def progress(db, user, order_id, step, *, cod_collected=False, proof_name=None):
         delivery.picked_up_at = utcnow()
         delivery.status = DeliveryStatus.PICKED_UP
         order.status = OrderStatus.DELIVERING
+    audit_after = {"step": step, "status": order.status.value}
+    if geofence_warning:
+        audit_after["geofence_warning"] = geofence_warning
     audit.record(
         db,
         user.id,
         "DRIVER_STEP_CHANGED",
         "order",
         order.id,
-        after={"step": step, "status": order.status.value},
+        after=audit_after,
     )
     db.commit()
     gps_hub.notify_order(order.id)
@@ -1124,7 +1185,10 @@ def progress(db, user, order_id, step, *, cod_collected=False, proof_name=None):
             "step": step,
         }
     )
-    return {"trip": trip_data(order), "idempotent": False}
+    res = {"trip": trip_data(order), "idempotent": False}
+    if geofence_warning:
+        res["geofence_warning"] = geofence_warning
+    return res
 
 
 def complete(db, user, order_id, *, cod_collected=False, proof_name=None):
@@ -1138,6 +1202,29 @@ def complete(db, user, order_id, *, cod_collected=False, proof_name=None):
         not in {DeliveryStatus.PICKED_UP, DeliveryStatus.OUT_FOR_DELIVERY}
     ):
         raise HTTPException(409, "Chỉ hoàn tất cuốc đã lấy hàng và đang giao.")
+    geofence_warning = None
+    if (
+        fresh_gps(driver)
+        and order.delivery_latitude is not None
+        and order.delivery_longitude is not None
+    ):
+        dist_m = (
+            distance_km(
+                driver.current_latitude,
+                driver.current_longitude,
+                order.delivery_latitude,
+                order.delivery_longitude,
+            )
+            * 1000.0
+        )
+        radius_m = get_dispatch_config(db)["geofence_arrival_radius_m"]
+        if dist_m > radius_m:
+            if not proof_name and dist_m > max(radius_m * 4, 2000.0):
+                raise HTTPException(
+                    422,
+                    f"Vị trí hiện tại cách điểm giao {int(dist_m)}m. Vui lòng đến gần điểm giao hoặc tải ảnh chứng minh.",
+                )
+            geofence_warning = f"Cách điểm giao {int(dist_m)}m (ngưỡng {int(radius_m)}m)"
     payments = list(
         db.scalars(
             select(Payment)
@@ -1238,22 +1325,127 @@ def complete(db, user, order_id, *, cod_collected=False, proof_name=None):
     driver.wallet_balance = (
         driver_wallet.balance
     )  # legacy denormalized field, synchronized here
+    audit_after = {
+        "driver_id": driver.id,
+        "net_earning": number(net),
+        "cod_collected": number(delivery.cod_collected_amount),
+        "merchant_payout": number(merchant_net),
+    }
+    if geofence_warning:
+        audit_after["geofence_warning"] = geofence_warning
     audit.record(
         db,
         user.id,
         "DELIVERY_COMPLETED",
         "order",
         order.id,
-        after={
-            "driver_id": driver.id,
-            "net_earning": number(net),
-            "cod_collected": number(delivery.cod_collected_amount),
-            "merchant_payout": number(merchant_net),
-        },
+        after=audit_after,
     )
     db.commit()
     gps_hub.notify_order(order.id)
     gps_hub.broadcast_admin_sync(
         {"event": "DELIVERY_COMPLETED", "order_id": order.id, "driver_id": driver.id}
     )
-    return {"trip": trip_data(order), "idempotent": False}
+    res = {"trip": trip_data(order), "idempotent": False}
+    if geofence_warning:
+        res["geofence_warning"] = geofence_warning
+    return res
+
+
+def release_trip(db, user, order_id, *, reason: str | None = None):
+    order, driver, delivery = owned_trip_locked(db, user, order_id)
+    if order.status in TERMINAL:
+        raise HTTPException(409, "Đơn đã kết thúc.")
+    if delivery.picked_up_at is not None or delivery.status != DeliveryStatus.ASSIGNED:
+        raise HTTPException(409, "Không thể nhả cuốc sau khi đã lấy hàng.")
+    if delivery.cod_reserved_amount and delivery.cod_reserved_amount > ZERO:
+        driver_wallet = wallets_for(db, {user.id: WalletOwner.DRIVER})[user.id]
+        release_reserve(driver_wallet, delivery)
+        driver.wallet_balance = driver_wallet.balance
+    order.driver_id = None
+    order.dispatch_generation += 1
+    delivery.driver_id = None
+    delivery.status = DeliveryStatus.BROADCASTING
+    delivery.assigned_at = None
+    delivery.arrived_at_store_at = None
+    db.execute(
+        update(DriverOffer)
+        .where(DriverOffer.order_id == order.id, DriverOffer.status == "OFFERED")
+        .values(status="CANCELLED")
+    )
+    driver.is_busy = open_assignment(db, driver.id)
+    audit.record(
+        db,
+        user.id,
+        "DRIVER_RELEASED_TRIP",
+        "order",
+        order.id,
+        after={
+            "driver_id": driver.id,
+            "dispatch_generation": order.dispatch_generation,
+        },
+        reason=reason,
+    )
+    db.commit()
+    gps_hub.notify_order(order.id)
+    gps_hub.broadcast_admin_sync(
+        {"event": "TRIP_RELEASED", "order_id": order.id, "driver_id": driver.id}
+    )
+    matched = dispatch_order_to_nearby_drivers(db, order.id)
+    for drv_id in matched:
+        gps_hub.push_to_driver_sync(
+            drv_id, {"event": "NEW_OFFER", "offers": offer_data(db, drv_id)}
+        )
+    return {
+        "ok": True,
+        "order_id": order.id,
+        "status": order.status.value,
+        "delivery_status": delivery.status.value,
+        "driver": driver_data(db, driver),
+        "redispatched_driver_ids": matched,
+    }
+
+
+def fail_trip(db, user, order_id, *, reason: str, proof_name: str):
+    order, driver, delivery = owned_trip_locked(db, user, order_id)
+    if delivery.status == DeliveryStatus.FAILED:
+        return {
+            "trip": trip_data(order),
+            "driver": driver_data(db, driver),
+            "idempotent": True,
+        }
+    if (
+        order.status not in {OrderStatus.DELIVERING, OrderStatus.PICKED_UP}
+        or not delivery.picked_up_at
+        or delivery.status
+        not in {DeliveryStatus.PICKED_UP, DeliveryStatus.OUT_FOR_DELIVERY}
+    ):
+        raise HTTPException(409, "Chỉ báo giao thất bại cho cuốc đã lấy hàng và đang giao.")
+    delivery.status = DeliveryStatus.FAILED
+    delivery.proof_image_url = proof_name
+    order.reject_or_cancel_reason = reason.strip()
+    driver.is_busy = open_assignment(db, driver.id)
+    audit.record(
+        db,
+        user.id,
+        "DELIVERY_FAILED",
+        "order",
+        order.id,
+        after={"driver_id": driver.id, "proof": proof_name},
+        reason=reason.strip(),
+    )
+    db.commit()
+    gps_hub.notify_order(order.id)
+    gps_hub.broadcast_admin_sync(
+        {
+            "event": "DELIVERY_FAILED",
+            "order_id": order.id,
+            "driver_id": driver.id,
+            "reason": reason.strip(),
+        }
+    )
+    return {
+        "trip": trip_data(order),
+        "driver": driver_data(db, driver),
+        "idempotent": False,
+    }
