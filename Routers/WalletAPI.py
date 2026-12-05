@@ -106,15 +106,21 @@ def get_my_wallet(
     return _serialize_wallet(db, wallet, user.role)
 
 
+def _sandbox_wallet_enabled() -> bool:
+    import os
+
+    if os.getenv("APP_ENV", "").strip().lower() == "production":
+        return False
+    return os.getenv("ENABLE_SANDBOX_WALLET", "false").lower() == "true"
+
+
 @router.post("/api/v1/wallet/topup")
 def topup_wallet(
     payload: WalletAmountPayload,
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db),
 ):
-    import os
-
-    if os.getenv("ENABLE_SANDBOX_WALLET", "false").lower() != "true":
+    if not _sandbox_wallet_enabled():
         raise HTTPException(
             501, "Nạp/rút sandbox chưa được bật; bản này không chuyển tiền ngân hàng."
         )
@@ -150,9 +156,7 @@ def withdraw_wallet(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db),
 ):
-    import os
-
-    if os.getenv("ENABLE_SANDBOX_WALLET", "false").lower() != "true":
+    if not _sandbox_wallet_enabled():
         raise HTTPException(
             501, "Nạp/rút sandbox chưa được bật; bản này không chuyển tiền ngân hàng."
         )

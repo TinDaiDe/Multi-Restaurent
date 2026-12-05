@@ -36,7 +36,12 @@ from app.schemas.customer import (
     UpdateProfile,
 )
 from app.schemas.operations import CreateOrderReviewPayload
-from app.services.auth import current_customer, require_customer, token_user_id
+from app.services.auth import (
+    current_customer,
+    decode_signed_token,
+    is_token_revoked,
+    require_customer,
+)
 from app.services import customer as service, gps_hub
 
 router = APIRouter(tags=["Customer"])
@@ -249,14 +254,40 @@ def add_cart_item(
         raise HTTPException(
             409, "Giỏ đang có món của quán khác. Xóa giỏ trước khi đổi quán."
         )
-    item = CartItem(
-        customer_id=user.id,
-        dish_id=payload.dish_id,
-        quantity=payload.quantity,
-        selected_toppings=[s.model_dump() for s in payload.selected_toppings],
-        note=payload.note,
+    toppings = [s.model_dump() for s in payload.selected_toppings]
+    toppings_key = sorted((t.get("group", ""), t.get("option", "")) for t in toppings)
+    note_key = payload.note or ""
+    matched = next(
+        (
+            row
+            for row in existing
+            if row.dish_id == payload.dish_id
+            and (row.note or "") == note_key
+            and sorted(
+                (t.get("group", ""), t.get("option", ""))
+                for t in (row.selected_toppings or [])
+            )
+            == toppings_key
+        ),
+        None,
     )
-    db.add(item)
+    if matched is not None:
+        new_qty = matched.quantity + payload.quantity
+        if new_qty > 99:
+            raise HTTPException(
+                422, "Tổng số lượng của một món trong giỏ không được vượt quá 99."
+            )
+        matched.quantity = new_qty
+        item = matched
+    else:
+        item = CartItem(
+            customer_id=user.id,
+            dish_id=payload.dish_id,
+            quantity=payload.quantity,
+            selected_toppings=toppings,
+            note=payload.note,
+        )
+        db.add(item)
     db.commit()
     return {"item_id": item.id, "cart": service.quote_cart(db, user.id)}
 
@@ -488,10 +519,14 @@ def update_profile(
 def tracking_snapshot(token: str, order_id: int):
     # A fresh, short session per snapshot prevents stale ORM identity-map data,
     # rechecks token expiry/account status and does not hold a DB connection idle.
-    user_id = token_user_id(token)
+    payload = decode_signed_token(token, allowed_purposes={"customer-api-v1"})
     with SessionLocal() as db:
-        require_customer(db, user_id)
-        return service.tracking_data(service.owned_order(db, user_id, order_id), db=db)
+        if is_token_revoked(db, payload["_jti"]):
+            raise HTTPException(401, "Token đã đăng xuất hoặc bị thu hồi.")
+        user = require_customer(db, payload["sub"])
+        if "sv" in payload and payload["sv"] != (user.session_version or 0):
+            raise HTTPException(401, "Phiên đăng nhập đã hết hiệu lực.")
+        return service.tracking_data(service.owned_order(db, user.id, order_id), db=db)
 
 
 @router.websocket("/ws/orders/{order_id}/tracking")
