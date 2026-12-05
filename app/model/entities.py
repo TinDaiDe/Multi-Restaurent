@@ -52,6 +52,8 @@ class UserStatus(str, PyEnum):
     ACTIVE = "ACTIVE"
     PENDING_APPROVAL = "PENDING_APPROVAL"
     SUSPENDED = "SUSPENDED"
+    UNVERIFIED = "UNVERIFIED"
+    REJECTED = "REJECTED"
 
 
 class VehicleType(str, PyEnum):
@@ -122,7 +124,7 @@ class User(Base):
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     full_name = Column(String(150), nullable=False)
-    email = Column(String(255), nullable=False, unique=True, index=True)
+    email = Column(String(255), nullable=True, unique=True, index=True)
     phone = Column(String(20), nullable=False, unique=True, index=True)
     password_hash = Column(String(255), nullable=False)
     role = Column(
@@ -140,6 +142,12 @@ class User(Base):
     avatar_url = Column(String(500), nullable=True)
     delivery_addresses = Column(JSONB, nullable=False, default=list)
     is_verified = Column(Boolean, nullable=False, default=False)
+    phone_verified_at = Column(DateTime(timezone=True), nullable=True)
+    session_version = Column(Integer, nullable=False, default=0, server_default="0")
+    created_by_admin_id = Column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reject_reason = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = Column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
