@@ -98,12 +98,6 @@ class CreateOrder(Payload):
 
 class UpdateProfile(Payload):
     full_name: Name | None = None
-    phone: (
-        Annotated[
-            str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9]{9,15}$")
-        ]
-        | None
-    ) = None
     avatar_url: (
         Annotated[
             str,
