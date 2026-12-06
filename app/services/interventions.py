@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update, or_, exists
 
 from app.model.entities import (
+    DeliveryStatus,
     User,
     UserRole,
     UserStatus,
@@ -163,7 +164,13 @@ class AdminInterventionService:
     @classmethod
     def redispatch(cls, db, actor, order_id, payload):
         order = driver.locked_order(db, order_id)
-        if order.driver_id or order.status not in driver.DISPATCHABLE:
+        delivery = driver.locked_delivery(db, order_id)
+        if (
+            order.driver_id
+            or order.status not in driver.DISPATCHABLE
+            or delivery.driver_id is not None
+            or delivery.status != DeliveryStatus.BROADCASTING
+        ):
             raise HTTPException(
                 409, "Chỉ điều phối lại đơn chưa có tài xế và chưa lấy món."
             )
