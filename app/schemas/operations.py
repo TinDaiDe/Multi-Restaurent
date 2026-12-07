@@ -51,6 +51,12 @@ class DriverStepPayload(CompleteDeliveryPayload):
     step: Literal["ARRIVED_AT_STORE", "PICKED_UP", "DELIVERED"]
 
 
+class DriverReleasePayload(Payload):
+    reason: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None
+    ) = None
+
+
 class UserStatusPayload(Payload):
     status: Literal["ACTIVE", "SUSPENDED", "PENDING_APPROVAL"]
     reason: Reason

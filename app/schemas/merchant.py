@@ -14,6 +14,32 @@ from pydantic import (
 
 from app.schemas.customer import Latitude, Longitude, Name, Payload
 
+ALLOWED_MEDIA_PREFIXES = ("http://", "https://", "/static/", "/api/v1/common/uploads/")
+
+
+def _validate_media_url(value: str | None) -> str | None:
+    if value is None or value == "":
+        return value
+    if not value.startswith(ALLOWED_MEDIA_PREFIXES):
+        raise ValueError(
+            "URL ảnh phải bắt đầu bằng http://, https://, /static/ hoặc /api/v1/common/uploads/."
+        )
+    return value
+
+
+def _validate_hhmm(value: str | None) -> str | None:
+    if value is None:
+        return value
+    parts = value.split(":")
+    try:
+        h, m = int(parts[0]), int(parts[1])
+        s = int(parts[2]) if len(parts) > 2 else 0
+    except (ValueError, IndexError) as exc:
+        raise ValueError("Giờ không hợp lệ (định dạng HH:MM).") from exc
+    if not (0 <= h <= 23 and 0 <= m <= 59 and 0 <= s <= 59):
+        raise ValueError("Giờ phải nằm trong khoảng 00:00 đến 23:59.")
+    return value
+
 
 class ToppingItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -150,6 +176,17 @@ class MerchantDishPayload(OptionsSchemaPayload):
     prep_time_minutes: int = Field(default=15, ge=1, le=240)
     is_available: bool = True
 
+    @field_validator("image_url")
+    @classmethod
+    def check_image_url(cls, value):
+        return _validate_media_url(value)
+
+    @model_validator(mode="after")
+    def check_discount_price(self):
+        if self.discount_price is not None and self.discount_price > self.price:
+            raise ValueError("Giá khuyến mãi phải nhỏ hơn hoặc bằng giá gốc.")
+        return self
+
 
 class MerchantDishUpdatePayload(OptionsSchemaPayload):
     name: Name | None = None
@@ -176,6 +213,21 @@ class MerchantDishUpdatePayload(OptionsSchemaPayload):
     options_schema: dict | None = None
     prep_time_minutes: int | None = Field(default=None, ge=1, le=240)
     is_available: bool | None = None
+
+    @field_validator("image_url")
+    @classmethod
+    def check_image_url(cls, value):
+        return _validate_media_url(value)
+
+    @model_validator(mode="after")
+    def check_discount_price(self):
+        if (
+            self.price is not None
+            and self.discount_price is not None
+            and self.discount_price > self.price
+        ):
+            raise ValueError("Giá khuyến mãi phải nhỏ hơn hoặc bằng giá gốc.")
+        return self
 
 
 class DishAvailabilityPayload(Payload):
@@ -236,3 +288,13 @@ class MerchantProfileUpdatePayload(Payload):
     banner_url: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None
     ) = None
+
+    @field_validator("open_time", "close_time", "opening_time", "closing_time")
+    @classmethod
+    def check_time_range(cls, value):
+        return _validate_hhmm(value)
+
+    @field_validator("avatar_url", "banner_url")
+    @classmethod
+    def check_media_urls(cls, value):
+        return _validate_media_url(value)
