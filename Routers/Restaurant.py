@@ -83,11 +83,8 @@ ws_manager = RestaurantConnectionManager()
 
 
 def _ws_context(token):
-    payload = auth.decode_signed_token(token, allowed_purposes={"customer-api-v1"})
     with SessionLocal() as db:
-        if auth.is_token_revoked(db, payload["_jti"]):
-            raise HTTPException(401, "Phiên đã đăng xuất.")
-        user = auth.require_role(db, payload["sub"], UserRole.RESTAURANT_MANAGER)
+        user = auth.verify_ws_user(db, token, expected_role=UserRole.RESTAURANT_MANAGER)
         return merchant_service.resolve_restaurant(db, user).id
 
 

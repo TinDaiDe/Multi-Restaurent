@@ -25,17 +25,47 @@ from app.model.entities import Delivery, Driver, Order, User, UserRole, Wallet
 from app.schemas.operations import (
     CompleteDeliveryPayload,
     DriverLocationPayload,
+    DriverReleasePayload,
     DriverResponsePayload,
     DriverStatusPayload,
     DriverStepPayload,
 )
 from app.services import audit, driver as service, gps_hub, proofs
 from app.services.admin import ZONE, date_window
-from app.services.auth import current_driver, current_user, require_role, token_user_id
+from app.services.auth import (
+    current_driver,
+    current_user,
+    decode_signed_token,
+    is_token_revoked,
+    require_role,
+)
 from app.services.customer import number
 
 router = APIRouter(tags=["Driver"])
 P = "/api/v1/driver"
+
+
+@router.get(P + "/profile")
+def get_driver_profile(
+    user: User = Depends(current_driver), db: Session = Depends(get_db)
+):
+    driver = service.profile(db, user.id)
+    return {
+        "user": {
+            "id": user.id,
+            "full_name": user.full_name,
+            "email": user.email,
+            "phone": user.phone,
+            "avatar_url": user.avatar_url,
+            "status": user.status.value,
+            "is_verified": user.is_verified,
+        },
+        "driver": {
+            **service.driver_data(db, driver),
+            "rating_avg": number(driver.rating_avg),
+            "rating_count": int(driver.rating_count or 0),
+        },
+    }
 
 
 @router.patch(P + "/status")
@@ -107,10 +137,19 @@ def order_route_history(
     return service.route_history_data(db, order)
 
 
+def _verify_driver_ws_token(db: Session, token: str) -> User:
+    payload = decode_signed_token(token, allowed_purposes={"customer-api-v1"})
+    if is_token_revoked(db, payload["_jti"]):
+        raise HTTPException(401, "Token đã đăng xuất hoặc bị thu hồi.")
+    user = require_role(db, payload["sub"], UserRole.DRIVER)
+    if "sv" in payload and payload["sv"] != (user.session_version or 0):
+        raise HTTPException(401, "Phiên đăng nhập đã hết hiệu lực.")
+    return user
+
+
 def _driver_ws_bootstrap(token: str):
-    user_id = token_user_id(token)
     with SessionLocal() as db:
-        user = require_role(db, user_id, UserRole.DRIVER)
+        user = _verify_driver_ws_token(db, token)
         driver = service.profile(db, user.id)
         order = service.active_order(db, driver.id)
         return {
@@ -127,7 +166,6 @@ def _driver_ws_bootstrap(token: str):
 
 
 def _driver_ws_gps(token: str, raw_payload: dict):
-    user_id = token_user_id(token)
     payload = DriverLocationPayload.model_validate(
         {
             "latitude": raw_payload.get("latitude"),
@@ -138,7 +176,7 @@ def _driver_ws_gps(token: str, raw_payload: dict):
         }
     )
     with SessionLocal() as db:
-        user = require_role(db, user_id, UserRole.DRIVER)
+        user = _verify_driver_ws_token(db, token)
         return service.record_location(db, user, payload)
 
 
@@ -228,6 +266,58 @@ def update_step(
     return service.progress(
         db, user, order_id, payload.step, cod_collected=payload.cod_collected
     )
+
+
+@router.post(P + "/orders/{order_id}/release")
+def release_trip(
+    order_id: int,
+    payload: DriverReleasePayload | None = None,
+    user: User = Depends(current_driver),
+    db: Session = Depends(get_db),
+):
+    return service.release_trip(
+        db, user, order_id, reason=payload.reason if payload else None
+    )
+
+
+@router.post(P + "/orders/{order_id}/fail")
+async def fail_trip(
+    order_id: int,
+    request: Request,
+    user: User = Depends(current_driver),
+    db: Session = Depends(get_db),
+):
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type != "multipart/form-data":
+        raise HTTPException(
+            415, "Cần gửi multipart/form-data gồm reason và proof (ảnh chứng minh)."
+        )
+    size = request.headers.get("content-length")
+    if size and (not size.isdecimal() or int(size) > proofs.MAX_BYTES + 1024 * 1024):
+        raise HTTPException(413, "Request ảnh quá lớn.")
+    async with request.form(max_files=1, max_fields=5) as form:
+        if set(form) - {"reason", "proof"}:
+            raise HTTPException(422, "Chỉ nhận reason và proof.")
+        reason_raw = form.get("reason")
+        if not isinstance(reason_raw, str) or len(reason_raw.strip()) < 3 or len(reason_raw.strip()) > 255:
+            raise HTTPException(422, "Cần nhập lý do giao thất bại từ 3 đến 255 ký tự.")
+        file = form.get("proof")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(422, "Cần đính kèm ảnh chứng minh ở trường proof.")
+        image = await file.read(proofs.MAX_BYTES + 1)
+        name = await run_in_threadpool(proofs.save_proof, image)
+    try:
+        return await run_in_threadpool(
+            service.fail_trip,
+            db,
+            user,
+            order_id,
+            reason=reason_raw.strip(),
+            proof_name=name,
+        )
+    except Exception:
+        proofs.delete_proof(name)
+        raise
 
 
 @router.post(
