@@ -170,10 +170,10 @@ with sync_playwright() as pw:
     )
     assert api.get(url).status_code == 200
     c.goto(BASE + "/restaurant/1")
-    c.locator('img[src="' + url + '"]').wait_for()
-    assert c.locator('img[src="' + url + '"]').evaluate(
-        "(i)=>i.complete && i.naturalWidth>0"
-    )
+    customer_image = c.locator('img[src="' + url + '"]')
+    customer_image.scroll_into_view_if_needed()
+    customer_image.evaluate("(i)=>i.decode()")
+    assert customer_image.evaluate("(i)=>i.naturalWidth>0")
     checks.append(
         "Merchant uploads a PNG file, sees its preview, saves it on a dish and customer receives the served JPEG URL"
     )
@@ -204,26 +204,27 @@ with sync_playwright() as pw:
     )
     # Dedicated driver, assigned to the 10 km customer order, then picked up.
     suffix = uuid4().hex[:8]
-    reg = check(
+    driver_email = suffix + "@driver-map.test"
+    kyc_image = BytesIO()
+    Image.new("RGB", (40, 40), "white").save(kyc_image, format="PNG")
+    check(
         api.post(
-            "/api/v1/auth/register",
-            json={
-                "username": "Map test driver",
-                "email": suffix + "@driver-map.test",
-                "phone": "091" + str(int(suffix, 16)).zfill(8)[-7:],
+            "/api/v1/admin/partners/create-offline",
+            headers=h("admin"),
+            data={
+                "role": "DRIVER",
+                "full_name": "Map test driver",
+                "email": driver_email,
+                "phone_number": "091" + str(int(suffix, 16)).zfill(8)[-7:],
                 "password": "Pass1234!",
-                "role": "driver",
+            },
+            files={
+                doc_type: (f"{doc_type.lower()}.png", kyc_image.getvalue(), "image/png")
+                for doc_type in ("CCCD_FRONT", "CCCD_BACK", "DRIVER_LICENSE")
             },
         )
     )
-    check(
-        api.patch(
-            "/api/v1/admin/users/" + str(reg["user"]["id"]) + "/status",
-            headers=h("admin"),
-            json={"status": "ACTIVE", "reason": "Map regression approval"},
-        )
-    )
-    sessions["driver"] = login(suffix + "@driver-map.test", "Pass1234!")
+    sessions["driver"] = login(driver_email, "Pass1234!")
     check(
         api.post("/api/v1/wallet/topup", headers=h("driver"), json={"amount": 1000000})
     )

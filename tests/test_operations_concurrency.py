@@ -324,3 +324,126 @@ def test_customer_cancel_racing_merchant_accept_has_one_winner(engine):
             )
         )
         assert refund == (1 if state == OrderStatus.CANCELLED else 0)
+
+
+def test_concurrent_wallet_withdraw_never_overdraws(engine, monkeypatch):
+    from Routers.WalletAPI import WalletAmountPayload, withdraw_wallet
+
+    monkeypatch.setenv("ENABLE_SANDBOX_WALLET", "true")
+    factory = sessionmaker(bind=engine)
+    with factory() as db:
+        suffix = uuid4().hex[:10]
+        user = User(
+            full_name="Withdraw Race " + suffix,
+            email=f"w_{suffix}@example.com",
+            phone="08" + str(int(suffix, 16))[:10],
+            password_hash="-",
+            role=UserRole.DRIVER,
+        )
+        db.add(user)
+        db.flush()
+        uid = user.id
+        db.add(
+            Wallet(
+                user_id=uid,
+                owner_type=WalletOwner.DRIVER,
+                balance=100000,
+                locked_balance=0,
+            )
+        )
+        db.commit()
+
+    def attempt():
+        with factory() as db:
+            try:
+                withdraw_wallet(
+                    WalletAmountPayload(amount=80000, note="Rút song song"),
+                    user=db.get(User, uid),
+                    db=db,
+                )
+                return 200
+            except HTTPException as exc:
+                db.rollback()
+                return exc.status_code
+
+    results = parallel([attempt, attempt])
+    assert sorted(results) == [200, 409]
+    with factory() as db:
+        wallet = db.scalar(select(Wallet).where(Wallet.user_id == uid))
+        assert wallet.balance == 20000
+
+
+def test_concurrent_voucher_checkout_respects_usage_limit(engine):
+    from app.model.customer import CartItem, Voucher
+    from app.schemas.customer import CreateOrder, DeliveryAddress
+    from app.services import customer
+
+    factory = sessionmaker(bind=engine)
+    code = "RACEV" + uuid4().hex[:8].upper()
+    customer_ids = []
+    with factory() as db:
+        db.add(
+            Voucher(
+                code=code,
+                discount_type="FIXED",
+                amount=10000,
+                min_subtotal=0,
+                usage_limit=1,
+                used_count=0,
+                is_active=True,
+                starts_at=utcnow() - timedelta(hours=1),
+                expires_at=utcnow() + timedelta(hours=1),
+            )
+        )
+        for _ in range(2):
+            suffix = uuid4().hex[:10]
+            cust = User(
+                full_name="Voucher Race " + suffix,
+                email=f"v_{suffix}@example.com",
+                phone="03" + str(int(suffix, 16))[:10],
+                password_hash="-",
+                role=UserRole.CUSTOMER,
+            )
+            db.add(cust)
+            db.flush()
+            customer_ids.append(cust.id)
+            db.add(
+                CartItem(
+                    customer_id=cust.id,
+                    dish_id=1,
+                    quantity=1,
+                    selected_toppings=[{"group": "Khẩu phần", "option": "Lớn"}],
+                    note="",
+                )
+            )
+        db.commit()
+
+    def checkout_one(cid: int):
+        with factory() as db:
+            try:
+                customer.checkout(
+                    db,
+                    db.get(User, cid),
+                    CreateOrder(
+                        delivery_address=DeliveryAddress(
+                            address="19 Nguyễn Hữu Thọ, Quận 7, TP.HCM",
+                            latitude=10.7322,
+                            longitude=106.6994,
+                        ),
+                        payment_method="COD",
+                        voucher_code=code,
+                    ),
+                )
+                return 201
+            except HTTPException as exc:
+                db.rollback()
+                return exc.status_code
+
+    results = parallel(
+        [lambda: checkout_one(customer_ids[0]), lambda: checkout_one(customer_ids[1])]
+    )
+    assert results.count(201) == 1
+    assert any(code_val in (400, 409, 422) for code_val in results if code_val != 201)
+    with factory() as db:
+        v = db.scalar(select(Voucher).where(Voucher.code == code))
+        assert v.used_count == 1

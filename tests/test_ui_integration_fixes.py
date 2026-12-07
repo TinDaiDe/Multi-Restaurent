@@ -274,12 +274,53 @@ def test_new_partner_requires_approval(client):
         ).status_code
         == 403
     )
-    approved = client.patch(
+    blocked = client.patch(
         f"/api/v1/admin/users/{uid}/status",
         headers=headers(1),
-        json={"status": "ACTIVE", "reason": "Duyệt hồ sơ hợp lệ"},
+        json={"status": "ACTIVE", "reason": "Kích hoạt thẳng bị chặn"},
+    )
+    assert blocked.status_code == 409, blocked.text
+    with client.db_factory() as db:
+        from app.model.entities import User, utcnow
+        from app.model.operations import VerificationDocument
+
+        partner = db.get(User, uid)
+        partner.phone_verified_at = utcnow()
+        for doc_type in ("CCCD_FRONT", "CCCD_BACK", "DRIVER_LICENSE"):
+            db.add(
+                VerificationDocument(
+                    user_id=uid,
+                    doc_type=doc_type,
+                    file_path=f"/static/kyc/{doc_type.lower()}.png",
+                    mime_type="image/png",
+                    size_bytes=1024,
+                    digest=f"digest-ui-{uid}-{doc_type}",
+                    review_status="PENDING",
+                )
+            )
+        db.commit()
+    approved = client.post(
+        f"/api/v1/admin/verifications/{uid}/approve",
+        headers=headers(1),
+        json={"note": "Duyệt hồ sơ hợp lệ"},
     )
     assert approved.status_code == 200, approved.text
+    assert (
+        client.patch(
+            f"/api/v1/admin/users/{uid}/status",
+            headers=headers(1),
+            json={"status": "SUSPENDED", "reason": "Tạm khóa"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/api/v1/admin/users/{uid}/status",
+            headers=headers(1),
+            json={"status": "ACTIVE", "reason": "Mở lại"},
+        ).status_code
+        == 200
+    )
     login = client.post(
         "/api/v1/auth/login",
         json={

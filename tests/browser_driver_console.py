@@ -33,26 +33,27 @@ admin = login("admin@labep.vn")
 merchant = login("partner@bepnha.vn")
 customer = login("khachhang@labep.vn")
 key = uuid4().hex[:10]
-reg = checked(
+driver_email = key + "@console.test"
+kyc_image = BytesIO()
+Image.new("RGB", (40, 40), "white").save(kyc_image, format="PNG")
+checked(
     api.post(
-        "/api/v1/auth/register",
-        json={
-            "username": "Console driver",
-            "email": key + "@console.test",
-            "phone": "09" + str(int(key, 16))[:8].zfill(8),
+        "/api/v1/admin/partners/create-offline",
+        headers=headers(admin),
+        data={
+            "role": "DRIVER",
+            "full_name": "Console driver",
+            "email": driver_email,
+            "phone_number": "09" + str(int(key, 16))[:8].zfill(8),
             "password": "Pass1234!",
-            "role": "driver",
+        },
+        files={
+            doc_type: (f"{doc_type.lower()}.png", kyc_image.getvalue(), "image/png")
+            for doc_type in ("CCCD_FRONT", "CCCD_BACK", "DRIVER_LICENSE")
         },
     )
 )
-checked(
-    api.patch(
-        "/api/v1/admin/users/" + str(reg["user"]["id"]) + "/status",
-        headers=headers(admin),
-        json={"status": "ACTIVE", "reason": "Isolated driver console test"},
-    )
-)
-driver = login(key + "@console.test", "Pass1234!")
+driver = login(driver_email, "Pass1234!")
 checked(
     api.post("/api/v1/wallet/topup", headers=headers(driver), json={"amount": 1000000})
 )

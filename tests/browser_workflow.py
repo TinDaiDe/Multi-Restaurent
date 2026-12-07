@@ -6,9 +6,11 @@ BROWSER_EXECUTABLE may select a locally installed Chromium/headless-shell binary
 
 import json
 import os
+from io import BytesIO
 from pathlib import Path
 import uuid
 import httpx
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 BASE = os.getenv("BROWSER_BASE_URL", "http://127.0.0.1:8871")
@@ -72,28 +74,33 @@ with sync_playwright() as pw:
     m = signed(merchant)
     a = signed(admin)
     unique = uuid.uuid4().hex[:8]
-    reg = api.post(
-        "/api/v1/auth/register",
-        json={
+    driver_email = f"driver-{unique}@example.test"
+    driver_phone = "091" + str(int(unique, 16)).zfill(9)[-7:]
+    kyc_image = BytesIO()
+    Image.new("RGB", (40, 40), "white").save(kyc_image, format="PNG")
+    driver_created = api.post(
+        "/api/v1/admin/partners/create-offline",
+        headers=headers(admin),
+        data={
+            "role": "DRIVER",
             "full_name": "Browser Driver",
-            "email": f"driver-{unique}@example.test",
-            "phone": "091" + str(int(unique, 16)).zfill(9)[-7:],
+            "email": driver_email,
+            "phone_number": driver_phone,
             "password": "Password123!",
-            "role": "driver",
+            "license_plate": f"59E2-{unique[:5]}",
+        },
+        files={
+            doc_type: (f"{doc_type.lower()}.png", kyc_image.getvalue(), "image/png")
+            for doc_type in ("CCCD_FRONT", "CCCD_BACK", "DRIVER_LICENSE")
         },
     )
-    reg.raise_for_status()
-    driver = reg.json()
-    r = api.patch(
-        f"/api/v1/admin/users/{driver['user']['id']}/status",
-        headers=headers(admin),
-        json={"status": "ACTIVE", "reason": "Browser test approval"},
-    )
-    r.raise_for_status()
-    driver = api.post(
+    driver_created.raise_for_status()
+    driver_login = api.post(
         "/api/v1/auth/login",
-        json={"username": f"driver-{unique}@example.test", "password": "Password123!"},
-    ).json()
+        json={"username": driver_email, "password": "Password123!"},
+    )
+    driver_login.raise_for_status()
+    driver = driver_login.json()
     api.post(
         "/api/v1/wallet/topup", headers=headers(driver), json={"amount": 1000000}
     ).raise_for_status()
@@ -193,6 +200,7 @@ with sync_playwright() as pw:
     report["actions"].append("Checkout quote -> real order -> live tracking")
     visit(m, "/restaurant/orders")
     m.locator(f'[data-order="{oid}"][data-status="PREPARING"]').click()
+    m.locator('[data-stage="preparing"]').click()
     m.locator(f'[data-ready="{oid}"]').wait_for()
     m.locator(f'[data-ready="{oid}"]').click()
     api.patch(
@@ -262,11 +270,12 @@ with sync_playwright() as pw:
     ) as response:
         m.locator(f'[data-toggle="{dish_id}"]').click()
     assert response.value.status == 200 and not response.value.json()["is_available"]
+    m.locator(f'[data-delete="{dish_id}"]').click()
     with m.expect_response(
         lambda r: r.url.endswith(f"/merchant/dishes/{dish_id}")
         and r.request.method == "DELETE"
     ) as response:
-        m.locator(f'[data-delete="{dish_id}"]').click()
+        m.locator('dialog[open] [data-dialog-confirm]').click()
     assert response.value.status == 200
     report["actions"].append(
         "Merchant dish create/edit/availability/delete persists via v1 API"
@@ -361,8 +370,9 @@ with sync_playwright() as pw:
                 (incident.json()["id"],),
             )
     visit(a, "/admin/orders-monitor")
-    button = a.locator("[data-order]").first
-    selected = button.get_attribute("data-order")
+    selected = str(incident.json()["id"])
+    button = a.locator(f'[data-order="{selected}"]')
+    button.wait_for()
     button.click()
     a.locator('dialog[open] [name="action"]').select_option("redispatch")
     a.locator('dialog[open] [name="reason"]').fill("Browser expected redispatch error")

@@ -122,6 +122,7 @@ with sync_playwright() as pw:
     m.get_by_role("button", name="Lưu danh mục", exact=True).click()
     m.locator(".app-dialog").wait_for(state="detached")
     m.locator(f'[data-category-delete="{cat["id"]}"]').click()
+    m.locator('dialog[open] [data-dialog-confirm]').click()
     m.locator(f'[data-category-delete="{cat["id"]}"]').wait_for(state="detached")
     checks.append(
         "Merchant creates, renames and deletes a category through UI and APIs"

@@ -324,12 +324,12 @@ def test_profile_and_saved_address(client):
     saved = {**ADDRESS, "label": "Nhà", "is_default": True}
     response = client.put(
         P + "/profile",
-        json={"full_name": "Tín", "phone": "0907777777", "addresses": [saved]},
+        json={"full_name": "Tín", "addresses": [saved]},
     )
     assert response.status_code == 200, response.text
     assert response.json()["addresses"][0]["id"]
     assert response.json()["full_name"] == "Tín"
-    assert client.put(P + "/profile", json={"phone": "0900000001"}).status_code == 409
+    assert client.put(P + "/profile", json={"phone": "0900000001"}).status_code == 422
     assert (
         client.put(P + "/profile", json={"email": "change@example.com"}).status_code
         == 422
