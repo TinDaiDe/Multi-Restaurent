@@ -1,20 +1,26 @@
 """Admin endpoints 40–48, plus live Dispatch Map WebSocket."""
 
 import asyncio
-from datetime import date, datetime, timedelta, timezone
-from typing import Literal
+from datetime import date, datetime, time as dt_time, timedelta, timezone
+from pathlib import Path
+import re
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
     Query,
+    Request,
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi.responses import FileResponse
+from pydantic import Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.model.database import SessionLocal, get_db
 from app.model.entities import (
@@ -24,12 +30,17 @@ from app.model.entities import (
     User,
     UserRole,
     UserStatus,
+    WalletOwner,
+    WalletTxType,
     utcnow,
 )
-from app.model.operations import AuditLog, DriverOffer
+from app.model.operations import AuditLog, DriverOffer, VerificationDocument
+from app.schemas.auth import KycApprovePayload, KycRejectPayload
+from app.schemas.customer import Payload
 from app.schemas.operations import (
     CancelOrderPayload,
     FeeSettingsPayload,
+    PositiveMoney,
     UserStatusPayload,
     VoucherCreatePayload,
     VoucherUpdatePayload,
@@ -37,8 +48,16 @@ from app.schemas.operations import (
     RedispatchPayload,
     UserRolePayload,
 )
-from app.services import admin as service, driver as driver_service, gps_hub
-from app.services.auth import current_admin, require_role, token_user_id
+from app.services import (
+    admin as service,
+    audit,
+    driver as driver_service,
+    finance,
+    gps_hub,
+    kyc_uploads,
+    partner_onboarding,
+)
+from app.services.auth import current_admin, require_role, token_user_id, verify_ws_user
 from app.services.customer import TERMINAL, customer_status, distance_km, number
 from app.services.driver import GPS_MAX_AGE_SECONDS
 from app.services.fees import fees_data, get_fees
@@ -475,10 +494,226 @@ def update_fees(
     return service.update_fees(db, actor, payload)
 
 
+@router.get("/verifications")
+def list_partner_verifications(
+    role: str | None = None,
+    status: str | None = "PENDING_APPROVAL",
+    db: Session = Depends(get_db),
+):
+    items = partner_onboarding.list_verifications(db, role=role, status=status)
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/verifications/{user_id}/approve")
+def approve_partner_kyc(
+    user_id: int,
+    payload: KycApprovePayload | None = None,
+    actor: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    return partner_onboarding.approve_partner(
+        db, actor, user_id, payload.note if payload else None
+    )
+
+
+@router.post("/verifications/{user_id}/reject")
+def reject_partner_kyc(
+    user_id: int,
+    payload: KycRejectPayload,
+    actor: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    return partner_onboarding.reject_partner(db, actor, user_id, payload.reject_reason)
+
+
+@router.get("/verifications/documents/{doc_id}")
+def get_verification_document(doc_id: int, db: Session = Depends(get_db)):
+    doc = db.get(VerificationDocument, doc_id)
+    if not doc:
+        raise HTTPException(404, "Không tìm thấy tài liệu KYC.")
+    sec_headers = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+    }
+    if doc.file_path.startswith("/static/"):
+        static_path = (
+            Path(__file__).resolve().parents[1]
+            / "public"
+            / doc.file_path.lstrip("/")
+        )
+        if not static_path.is_file():
+            raise HTTPException(404, "Không tìm thấy tệp mẫu.")
+        return FileResponse(static_path, media_type=doc.mime_type, headers=sec_headers)
+    path = kyc_uploads.kyc_file_path(doc.file_path)
+    return FileResponse(path, media_type=doc.mime_type, headers=sec_headers)
+
+
+@router.post("/partners/create-offline", status_code=201)
+async def create_offline_partner_endpoint(
+    request: Request,
+    actor: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type != "multipart/form-data":
+        raise HTTPException(415, "Cần gửi multipart/form-data.")
+
+    from app.services.phone import normalize_phone
+
+    uploaded_docs: list[tuple[str, str, str, int, str]] = []
+    async with request.form(max_files=6, max_fields=20) as form:
+        role = str(form.get("role") or "").strip()
+        full_name = str(form.get("full_name") or "").strip()
+        raw_phone = str(form.get("phone_number") or "").strip()
+        password = str(form.get("password") or "")
+        email = str(form.get("email") or "").strip().lower() or None
+        vehicle_type = str(form.get("vehicle_type") or "MOTORBIKE").strip().upper()
+        license_plate = str(form.get("license_plate") or "").strip() or None
+        restaurant_name = str(form.get("restaurant_name") or "").strip() or None
+        restaurant_address = str(form.get("restaurant_address") or "").strip() or None
+        open_raw = str(form.get("opening_time") or "07:00").strip()
+        close_raw = str(form.get("closing_time") or "21:30").strip()
+        lat_raw = str(form.get("latitude") or "").strip()
+        lon_raw = str(form.get("longitude") or "").strip()
+
+        if len(full_name) < 2:
+            raise HTTPException(422, "Họ tên phải có ít nhất 2 ký tự.")
+        if email is not None and (
+            len(email) > 255 or not re.fullmatch(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email)
+        ):
+            raise HTTPException(422, "Email không hợp lệ.")
+        if vehicle_type not in {"MOTORBIKE", "ELECTRIC_SCOOTER", "BICYCLE", "CAR"}:
+            raise HTTPException(
+                422,
+                "vehicle_type phải thuộc: MOTORBIKE, ELECTRIC_SCOOTER, BICYCLE, CAR.",
+            )
+        try:
+            latitude = float(lat_raw) if lat_raw else 10.778921
+            longitude = float(lon_raw) if lon_raw else 106.691405
+        except ValueError as exc:
+            raise HTTPException(422, "Tọa độ latitude/longitude không hợp lệ.") from exc
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise HTTPException(422, "Tọa độ latitude/longitude nằm ngoài phạm vi hợp lệ.")
+        try:
+            phone_number = normalize_phone(raw_phone)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if len(password) < 8:
+            raise HTTPException(422, "Mật khẩu phải có ít nhất 8 ký tự.")
+
+        try:
+            op_parts = [int(x) for x in open_raw.split(":")[:2]]
+            cl_parts = [int(x) for x in close_raw.split(":")[:2]]
+            opening_time = dt_time(op_parts[0], op_parts[1])
+            closing_time = dt_time(cl_parts[0], cl_parts[1])
+        except Exception as exc:
+            raise HTTPException(422, "Giờ mở/đóng cửa không hợp lệ (HH:MM).") from exc
+
+        doc_fields = (
+            "CCCD_FRONT",
+            "CCCD_BACK",
+            "DRIVER_LICENSE",
+            "BUSINESS_LICENSE",
+            "FOOD_SAFETY_CERT",
+            "STORE_PHOTO",
+        )
+        for doc_type in doc_fields:
+            fobj = form.get(doc_type)
+            if isinstance(fobj, StarletteUploadFile) and fobj.filename:
+                raw_bytes = await fobj.read(kyc_uploads.MAX_KYC_BYTES + 1)
+                if raw_bytes:
+                    stored, mime, size, digest = await run_in_threadpool(
+                        kyc_uploads.save_kyc_file,
+                        raw_bytes,
+                        fobj.filename,
+                        fobj.content_type,
+                    )
+                    uploaded_docs.append((doc_type, stored, mime, size, digest))
+
+    return partner_onboarding.create_offline_partner(
+        db,
+        actor,
+        role=role,
+        full_name=full_name,
+        phone_number=phone_number,
+        password=password,
+        email=email,
+        vehicle_type=vehicle_type,
+        license_plate=license_plate,
+        restaurant_name=restaurant_name,
+        restaurant_address=restaurant_address,
+        opening_time=opening_time,
+        closing_time=closing_time,
+        latitude=latitude,
+        longitude=longitude,
+        uploaded_docs=uploaded_docs,
+    )
+
+
+class AdminWalletDepositPayload(Payload):
+    amount: PositiveMoney
+    note: Annotated[str, Field(max_length=200)] | None = None
+
+
+@router.post("/wallets/{user_id}/deposit")
+def admin_deposit_partner_wallet(
+    user_id: int,
+    payload: AdminWalletDepositPayload,
+    actor: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    target = db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if target is None:
+        raise HTTPException(404, "Không tìm thấy tài khoản.")
+    owner_map = {
+        UserRole.DRIVER: WalletOwner.DRIVER,
+        UserRole.RESTAURANT_MANAGER: WalletOwner.RESTAURANT,
+        UserRole.CUSTOMER: WalletOwner.CUSTOMER,
+    }
+    owner_type = owner_map.get(target.role)
+    if owner_type is None:
+        raise HTTPException(403, "Không thể nạp ví cho tài khoản quản trị.")
+    wallet = finance.wallets_for(db, {target.id: owner_type})[target.id]
+    before = number(wallet.balance)
+    note = (payload.note or "").strip() or f"Admin nạp ký quỹ ví ({owner_type.value})"
+    finance.post(db, wallet, None, WalletTxType.TOPUP, payload.amount, note)
+    if (
+        wallet.owner_type == WalletOwner.DRIVER
+        and (wallet.balance - wallet.locked_balance) >= wallet.min_required_balance
+    ):
+        wallet.is_locked_for_dispatch = False
+    audit.record(
+        db,
+        actor.id,
+        "ADMIN_WALLET_DEPOSIT",
+        "wallet",
+        wallet.id,
+        before={"balance": before, "target_user_id": target.id},
+        after={"balance": number(wallet.balance), "deposit": number(payload.amount)},
+        reason=note,
+    )
+    db.commit()
+    db.refresh(wallet)
+    return {
+        "ok": True,
+        "user_id": target.id,
+        "owner_type": wallet.owner_type.value,
+        "balance": number(wallet.balance),
+        "locked_balance": number(wallet.locked_balance),
+        "available_balance": round(number(wallet.balance) - number(wallet.locked_balance), 2),
+        "is_locked_for_dispatch": bool(wallet.is_locked_for_dispatch),
+    }
+
+
 def _admin_map_snapshot(token: str) -> dict:
-    user_id = token_user_id(token)
     with SessionLocal() as db:
-        require_role(db, user_id, UserRole.ADMIN)
+        verify_ws_user(db, token, expected_role=UserRole.ADMIN)
         return _build_dispatch_map(db)
 
 

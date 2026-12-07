@@ -56,3 +56,21 @@ async def audit_logs(request: Request):
         name="admin/audit_logs.html",
         context={},
     )
+
+
+@router.get("/admin/verifications")
+async def verifications_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/verifications.html",
+        context={},
+    )
+
+
+@router.get("/admin/partners/create-offline")
+async def create_offline_partner_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/create_offline_partner.html",
+        context={},
+    )
