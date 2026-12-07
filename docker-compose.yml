@@ -27,13 +27,15 @@ services:
     ports:
       - "8000:8000"
     environment:
+      APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: postgresql+psycopg2://dev_user:dev_password@postgres-gis:5432/restaurent_db
-      AUTH_SECRET: ${AUTH_SECRET:-labep-docker-default-secret-key-change-me-32chars}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
       UPLOAD_DIR: /app/uploads
       DELIVERY_PROOF_DIR: /app/delivery_proofs
       PHOTON_BASE_URL: ${PHOTON_BASE_URL:-https://photon.komoot.io}
       OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}
       AUTO_SEED: ${AUTO_SEED:-false}
+      OTP_SANDBOX_MODE: ${OTP_SANDBOX_MODE:-false}
       ENABLE_SANDBOX_WALLET: ${ENABLE_SANDBOX_WALLET:-false}
       ENABLE_SANDBOX_PAYMENTS: ${ENABLE_SANDBOX_PAYMENTS:-false}
       ENABLE_BACKGROUND_MAINTENANCE: ${ENABLE_BACKGROUND_MAINTENANCE:-false}
