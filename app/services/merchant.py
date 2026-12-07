@@ -49,18 +49,23 @@ def slugify(text: str) -> str:
 
 
 def parse_time(val: str) -> dt_time:
-    parts = [int(x) for x in val.split(":")]
-    return dt_time(parts[0], parts[1], parts[2] if len(parts) > 2 else 0)
+    try:
+        parts = [int(x) for x in val.split(":")]
+        if len(parts) not in (2, 3):
+            raise ValueError("Invalid time parts")
+        return dt_time(parts[0], parts[1], parts[2] if len(parts) > 2 else 0)
+    except (ValueError, IndexError) as exc:
+        raise HTTPException(
+            422, f"Giờ không hợp lệ: '{val}' (định dạng HH:MM từ 00:00 đến 23:59)."
+        ) from exc
 
 
 def resolve_restaurant(
     db: Session, user: User | None, *, lock: bool = False
 ) -> Restaurant:
-    stmt = select(Restaurant)
-    if user is not None and user.role == UserRole.RESTAURANT_MANAGER:
-        stmt = stmt.where(Restaurant.owner_id == user.id)
-    else:
-        stmt = stmt.where(Restaurant.id == 1)
+    if user is None or user.role != UserRole.RESTAURANT_MANAGER:
+        raise HTTPException(403, "Chỉ chủ nhà hàng mới có quyền truy cập.")
+    stmt = select(Restaurant).where(Restaurant.owner_id == user.id)
     if lock:
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
     restaurant = db.scalar(stmt)
@@ -341,6 +346,11 @@ def transition_order(
     elif target in {OrderStatus.REJECTED, OrderStatus.CANCELLED}:
         if not reason or not reason.strip():
             raise HTTPException(400, "Cần cung cấp lý do từ chối hoặc hủy đơn hàng.")
+        if order.delivery and order.delivery.arrived_at_store_at is not None:
+            raise HTTPException(
+                409,
+                "Tài xế đã đến quán, không thể tự hủy đơn. Vui lòng liên hệ hỗ trợ.",
+            )
         if order.status not in {
             OrderStatus.PENDING_CONFIRMATION,
             OrderStatus.CONFIRMED,
@@ -600,6 +610,8 @@ def update_dish(
             dish.discount_price = payload.price
     if "discount_price" in payload.model_fields_set:
         dish.discount_price = payload.discount_price
+    if dish.discount_price is not None and dish.discount_price > dish.base_price:
+        raise HTTPException(422, "Giá khuyến mãi phải nhỏ hơn hoặc bằng giá gốc.")
     if payload.image_url is not None:
         dish.image_url = payload.image_url
     if payload.options_schema is not None:
