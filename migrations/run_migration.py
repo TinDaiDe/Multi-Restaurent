@@ -39,8 +39,12 @@ def execute_sql_file(engine, file_path: Path):
     sql_content = file_path.read_text(encoding="utf-8")
 
     try:
-        with engine.begin() as conn:
-            conn.execute(text(sql_content))
+        if "ALTER TYPE" in sql_content.upper():
+            with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+                conn.exec_driver_sql(sql_content)
+        else:
+            with engine.begin() as conn:
+                conn.execute(text(sql_content))
         print(f"[Success] Đã thực thi thành công: {file_path.name}")
         return True
     except Exception as exc:
@@ -73,6 +77,11 @@ def run_up():
         "012_dispatch_generations.sql",
         "013_maps_and_delivery_demo.sql",
         "014_driver_demo_orphan.sql",
+        "015_auth_otp_and_kyc.sql",
+        "016_seed_kyc_demo_data.sql",
+        "017_security_session_and_kyc_hardening.sql",
+        "018_accurate_dish_images.sql",
+        "019_kyc_placeholder_illustrations.sql",
     ):
         if not execute_sql_file(engine, MIGRATION_DIR / filename):
             return False
@@ -96,6 +105,11 @@ def run_operations():
         "012_dispatch_generations.sql",
         "013_maps_and_delivery_demo.sql",
         "014_driver_demo_orphan.sql",
+        "015_auth_otp_and_kyc.sql",
+        "016_seed_kyc_demo_data.sql",
+        "017_security_session_and_kyc_hardening.sql",
+        "018_accurate_dish_images.sql",
+        "019_kyc_placeholder_illustrations.sql",
     ):
         if not execute_sql_file(engine, MIGRATION_DIR / filename):
             return False
@@ -119,7 +133,12 @@ def run_seed():
         "012_dispatch_generations.sql",
         "013_maps_and_delivery_demo.sql",
         "014_driver_demo_orphan.sql",
+        "015_auth_otp_and_kyc.sql",
         "005_customer_demo_voucher.sql",
+        "016_seed_kyc_demo_data.sql",
+        "017_security_session_and_kyc_hardening.sql",
+        "018_accurate_dish_images.sql",
+        "019_kyc_placeholder_illustrations.sql",
     ):
         if not execute_sql_file(engine, MIGRATION_DIR / filename):
             return False
@@ -157,6 +176,8 @@ def check_status():
         inspector = inspect(engine)
         existing_tables = inspector.get_table_names()
         expected_tables = [
+            "verification_documents",
+            "otp_verifications",
             "payment_intents",
             "order_reviews",
             "login_attempts",
@@ -255,6 +276,24 @@ def main():
             )
             and execute_sql_file(
                 get_engine(), MIGRATION_DIR / "014_driver_demo_orphan.sql"
+            )
+            and execute_sql_file(
+                get_engine(), MIGRATION_DIR / "015_auth_otp_and_kyc.sql"
+            )
+            and execute_sql_file(
+                get_engine(), MIGRATION_DIR / "016_seed_kyc_demo_data.sql"
+            )
+            and execute_sql_file(
+                get_engine(),
+                MIGRATION_DIR / "017_security_session_and_kyc_hardening.sql",
+            )
+            and execute_sql_file(
+                get_engine(),
+                MIGRATION_DIR / "018_accurate_dish_images.sql",
+            )
+            and execute_sql_file(
+                get_engine(),
+                MIGRATION_DIR / "019_kyc_placeholder_illustrations.sql",
             )
         )
     elif args.up:
