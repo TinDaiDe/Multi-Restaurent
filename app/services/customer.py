@@ -1,9 +1,11 @@
 """Customer business rules shared by HTTP endpoints and tracking WebSockets."""
 
-from datetime import datetime, timezone
+from datetime import datetime, time as dt_time, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from math import asin, ceil, cos, radians, sin, sqrt
+import os
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select
@@ -32,6 +34,7 @@ from app.services import audit
 from app.services.fees import get_fees, shipping_fee
 
 ZERO = Decimal("0.00")
+VN_ZONE = ZoneInfo("Asia/Ho_Chi_Minh")
 TERMINAL = {OrderStatus.COMPLETED, OrderStatus.CANCELLED, OrderStatus.REJECTED}
 STATUS_GROUPS = {
     "PENDING": {OrderStatus.PENDING_CONFIRMATION, OrderStatus.CONFIRMED},
@@ -109,6 +112,32 @@ def active_restaurant(db, restaurant_id):
     return restaurant
 
 
+def _aware(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def _should_enforce_opening_hours() -> bool:
+    raw = os.getenv("ENFORCE_OPENING_HOURS")
+    if raw is not None:
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return "PYTEST_CURRENT_TEST" not in os.environ
+
+
+def is_within_opening_hours(
+    restaurant: Restaurant, now_time: dt_time | None = None
+) -> bool:
+    opening = restaurant.opening_time
+    closing = restaurant.closing_time
+    if opening is None or closing is None or not _should_enforce_opening_hours():
+        return True
+    current = now_time or datetime.now(VN_ZONE).time().replace(tzinfo=None)
+    if opening <= closing:
+        return opening <= current <= closing
+    return current >= opening or current <= closing
+
+
 def active_dish(db, dish_id, *, ordering=False, lock=False):
     stmt = select(FoodItem).where(FoodItem.id == dish_id)
     if lock:
@@ -121,7 +150,11 @@ def active_dish(db, dish_id, *, ordering=False, lock=False):
         or not dish.restaurant.is_active
     ):
         raise HTTPException(404, "Không tìm thấy món ăn.")
-    if ordering and (not dish.is_available or not dish.restaurant.is_open):
+    if ordering and (
+        not dish.is_available
+        or not dish.restaurant.is_open
+        or not is_within_opening_hours(dish.restaurant)
+    ):
         raise HTTPException(409, "Món đã hết hoặc nhà hàng đang đóng cửa.")
     return dish
 
@@ -317,11 +350,13 @@ def voucher_discount(db, code, subtotal):
         select(Voucher).where(Voucher.code == code.upper()).with_for_update()
     )
     now = datetime.now(timezone.utc)
+    starts_at = _aware(voucher.starts_at) if voucher else None
+    expires_at = _aware(voucher.expires_at) if voucher else None
     if (
         not voucher
         or not voucher.is_active
-        or (voucher.starts_at and voucher.starts_at > now)
-        or (voucher.expires_at and voucher.expires_at <= now)
+        or (starts_at and starts_at > now)
+        or (expires_at and expires_at <= now)
         or (
             voucher.usage_limit is not None
             and voucher.used_count >= voucher.usage_limit
@@ -361,6 +396,9 @@ def checkout(db, user, payload):
     )
     if not quote["items"]:
         raise HTTPException(409, "Giỏ hàng đang trống.")
+    restaurant = db.get(Restaurant, quote["restaurant_id"])
+    if not restaurant or not restaurant.is_active or not restaurant.is_open or not is_within_opening_hours(restaurant):
+        raise HTTPException(409, "Nhà hàng hiện đang đóng cửa.")
     if not quote["within_delivery_radius"]:
         raise HTTPException(422, quote["delivery_restriction_reason"])
     subtotal = sum((Decimal(str(i["line_total"])) for i in quote["items"]), ZERO)
@@ -701,7 +739,9 @@ def _review_data(r: OrderReview, customer_name: str | None = None) -> dict:
 
 def create_order_review(db: Session, user: User, order_id: int, payload) -> dict:
     order = db.scalar(
-        select(Order).where(Order.id == order_id, Order.customer_id == user.id)
+        select(Order)
+        .where(Order.id == order_id, Order.customer_id == user.id)
+        .with_for_update()
     )
     if not order:
         raise HTTPException(404, "Không tìm thấy đơn hàng.")

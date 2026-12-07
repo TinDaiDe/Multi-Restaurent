@@ -16,6 +16,8 @@ from app.services.fees import money
 class PaymentService:
     @staticmethod
     def sandbox_enabled():
+        if os.getenv("APP_ENV", "").strip().lower() == "production":
+            return False
         return os.getenv("ENABLE_SANDBOX_PAYMENTS", "false").lower() == "true"
 
     @classmethod
