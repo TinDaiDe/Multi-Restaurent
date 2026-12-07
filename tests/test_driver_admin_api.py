@@ -267,7 +267,36 @@ def test_admin_approval_suspension_and_user_filters(client):
     users = client.get(A + "/users?role=driver&status=PENDING_APPROVAL").json()
     assert user_id in [u["id"] for u in users["items"]]
     assert all("password_hash" not in u for u in users["items"])
-    approved = client.patch(A + f"/users/{user_id}/status", json={"status": "ACTIVE", "reason": "Đã kiểm tra hồ sơ"})
+    assert (
+        client.patch(
+            A + f"/users/{user_id}/status",
+            json={"status": "ACTIVE", "reason": "Kích hoạt thẳng bị chặn"},
+        ).status_code
+        == 409
+    )
+    with client.db_factory() as db:
+        from app.model.entities import utcnow
+        from app.model.operations import VerificationDocument
+
+        partner = db.get(User, user_id)
+        partner.phone_verified_at = partner.phone_verified_at or utcnow()
+        for doc_type in ("CCCD_FRONT", "CCCD_BACK", "DRIVER_LICENSE"):
+            db.add(
+                VerificationDocument(
+                    user_id=user_id,
+                    doc_type=doc_type,
+                    file_path=f"/static/kyc/{doc_type.lower()}.png",
+                    mime_type="image/png",
+                    size_bytes=1024,
+                    digest=f"digest-{user_id}-{doc_type}",
+                    review_status="PENDING",
+                )
+            )
+        db.commit()
+    approved = client.post(
+        A + f"/verifications/{user_id}/approve",
+        json={"note": "Đã kiểm tra hồ sơ"},
+    )
     assert approved.status_code == 200, approved.text
     assert approved.json()["is_verified"]
     go_online(client, user_id)
@@ -278,13 +307,14 @@ def test_admin_approval_suspension_and_user_filters(client):
     as_user(client, user_id)
     assert client.post(D + "/location", json=GPS).status_code == 403
     as_user(client, 1)
+    assert client.patch(A + f"/users/{user_id}/status", json={"status": "ACTIVE", "reason": "Mở khóa sau kiểm tra"}).status_code == 200
     assert client.get(A + "/users?role=merchant").json()["total"] == 1
     assert client.get(A + "/users?role=invalid").status_code == 422
     assert client.patch(A + "/users/1/status", json={"status": "SUSPENDED", "reason": "Không cho phép"}).status_code == 409
     assert client.patch(A + "/users/99999/status", json={"status": "ACTIVE", "reason": "Không tồn tại"}).status_code == 404
     logs = client.get(A + "/audit-logs?action=USER_STATUS_CHANGED").json()
     assert logs["total"] == 2
-    assert logs["items"][0]["before"]["status"] == "ACTIVE"
+    assert any(item["before"]["status"] == "ACTIVE" for item in logs["items"])
 
 
 def test_suspend_merchant_hides_catalog(client):

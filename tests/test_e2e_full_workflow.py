@@ -20,6 +20,7 @@ from app.model.entities import (
     Restaurant,
     User,
     UserRole,
+    utcnow,
 )
 from app.model.operations import (
     AuditLog,
@@ -31,6 +32,7 @@ from app.model.operations import (
     RevokedToken,
     SystemConfig,
     UploadedFile,
+    VerificationDocument,
 )  # noqa: F401
 from mainsever import app
 from scripts.load_test import run_load_benchmark
@@ -265,17 +267,51 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
                 },
             )
             assert m_reg.status_code == 201
-            a_token = client.post(
+            a_login = client.post(
                 "/api/v1/auth/login",
                 json={"username": "admin_e2e@labep.vn", "password": "Admin123!"},
-            ).json()["access_token"]
-            assert (
-                client.patch(
-                    f"/api/v1/admin/users/{m_reg.json()['user']['id']}/status",
-                    headers={"Authorization": f"Bearer {a_token}"},
-                    json={"status": "ACTIVE", "reason": "Duyệt quán E2E"},
-                ).status_code
-                == 200
+            )
+            assert a_login.status_code == 200, a_login.text
+            admin_headers = {
+                "Authorization": f"Bearer {a_login.json()['access_token']}"
+            }
+
+            def approve_partner_with_kyc(user_id: int, doc_types: tuple[str, ...]):
+                blocked = client.patch(
+                    f"/api/v1/admin/users/{user_id}/status",
+                    headers=admin_headers,
+                    json={"status": "ACTIVE", "reason": "Duyệt trực tiếp phải bị chặn"},
+                )
+                assert blocked.status_code == 409, blocked.text
+
+                with SessionTesting() as db:
+                    partner = db.get(User, user_id)
+                    assert partner is not None
+                    partner.phone_verified_at = utcnow()
+                    for doc_type in doc_types:
+                        db.add(
+                            VerificationDocument(
+                                user_id=user_id,
+                                doc_type=doc_type,
+                                file_path=f"/static/kyc/e2e-{doc_type.lower()}.png",
+                                mime_type="image/png",
+                                size_bytes=128,
+                                digest=f"e2e-{user_id}-{doc_type}",
+                                review_status="PENDING",
+                            )
+                        )
+                    db.commit()
+
+                approved = client.post(
+                    f"/api/v1/admin/verifications/{user_id}/approve",
+                    headers=admin_headers,
+                    json={"note": "Duyệt hồ sơ KYC E2E"},
+                )
+                assert approved.status_code == 200, approved.text
+
+            approve_partner_with_kyc(
+                m_reg.json()["user"]["id"],
+                ("BUSINESS_LICENSE", "FOOD_SAFETY_CERT", "STORE_PHOTO"),
             )
             m_token = client.post(
                 "/api/v1/auth/login",
@@ -324,13 +360,9 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
                 },
             )
             assert d_reg.status_code == 201
-            assert (
-                client.patch(
-                    f"/api/v1/admin/users/{d_reg.json()['user']['id']}/status",
-                    headers={"Authorization": f"Bearer {a_token}"},
-                    json={"status": "ACTIVE", "reason": "Duyệt tài xế E2E"},
-                ).status_code
-                == 200
+            approve_partner_with_kyc(
+                d_reg.json()["user"]["id"],
+                ("CCCD_FRONT", "CCCD_BACK", "DRIVER_LICENSE"),
             )
             d_token = client.post(
                 "/api/v1/auth/login",
@@ -464,24 +496,19 @@ def test_e2e_4_actors_full_lifecycle(monkeypatch, tmp_path):
             )
 
             # 6. Admin kiểm tra báo cáo tổng quan, bản đồ điều phối & audit logs
-            a_login = client.post(
-                "/api/v1/auth/login",
-                json={"username": "admin_e2e@labep.vn", "password": "Admin123!"},
-            )
-            a_token = a_login.json()["access_token"]
             overview = client.get(
                 "/api/v1/admin/reports/overview",
-                headers={"Authorization": f"Bearer {a_token}"},
+                headers=admin_headers,
             ).json()
             assert overview["completed_orders"] == 1 and overview["gmv"] == 110000
             logs = client.get(
                 "/api/v1/admin/audit-logs",
-                headers={"Authorization": f"Bearer {a_token}"},
+                headers=admin_headers,
             ).json()
             assert logs["total"] >= 4
             map_data = client.get(
                 "/api/v1/admin/dispatch/map",
-                headers={"Authorization": f"Bearer {a_token}"},
+                headers=admin_headers,
             ).json()
             assert len(map_data["drivers"]) == 1
     finally:

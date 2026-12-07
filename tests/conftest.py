@@ -56,6 +56,22 @@ def engine():
                 conn.execute(
                     text((ROOT / "migrations" / name).read_text(encoding="utf-8"))
                 )
+        # PostgreSQL requires ALTER TYPE ... ADD VALUE to commit before new values are used.
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(
+                text(
+                    (ROOT / "migrations" / "015_auth_otp_and_kyc.sql").read_text(
+                        encoding="utf-8"
+                    )
+                )
+            )
+            conn.execute(
+                text(
+                    (
+                        ROOT / "migrations" / "017_security_session_and_kyc_hardening.sql"
+                    ).read_text(encoding="utf-8")
+                )
+            )
         yield engine
     finally:
         with engine.begin() as conn:
