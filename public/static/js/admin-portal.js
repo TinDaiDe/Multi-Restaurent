@@ -1,3 +1,12 @@
+const KYC_PLACEHOLDER_BY_TYPE = {
+  CCCD_FRONT: "/static/images/kyc/cccd-front.svg",
+  CCCD_BACK: "/static/images/kyc/cccd-back.svg",
+  DRIVER_LICENSE: "/static/images/kyc/driver-license.svg",
+  BUSINESS_LICENSE: "/static/images/kyc/business-license.svg",
+  FOOD_SAFETY_CERT: "/static/images/kyc/food-safety-cert.svg",
+  STORE_PHOTO: "/static/images/kyc/store-photo.svg",
+};
+
 class AdminPortal {
   constructor(root) {
     this.root = root;
@@ -51,7 +60,7 @@ class AdminPortal {
           )}</section><div class="app-panel"><h2>Phân bổ trạng thái</h2>${Object.entries(
           d.status_counts || {},
         )
-          .map(([k, v]) => `<p>${View.escape(k)}: ${v}</p>`)
+          .map(([k, v]) => `<p>${View.escape(View.label(k))}: ${v}</p>`)
           .join("")}</div>`;
     };
     form.onsubmit = (e) => {
@@ -61,30 +70,164 @@ class AdminPortal {
     await load();
   }
   async users() {
+    if (this.userStatus === undefined) this.userStatus = "";
     const q = new URLSearchParams({
       page: this.page,
       page_size: 15,
       q: this.query,
     });
     if (this.filter) q.set("role", this.filter);
+    if (this.userStatus) q.set("status", this.userStatus);
     const d = await App.api.get("/api/v1/admin/users?" + q);
-    this.root.innerHTML = `<h1>Quản lý người dùng</h1><form class="app-panel"><div class="app-row"><input name="q" class="app-input" value="${View.escape(this.query)}" placeholder="Tên, email hoặc SĐT"><select name="role"><option value="">Tất cả vai trò</option>${["customer", "merchant", "driver", "admin"].map((r) => `<option value="${r}" ${r === this.filter ? "selected" : ""}>${View.escape(View.label(r))}</option>`).join("")}</select><button type="submit">Tìm kiếm</button></div></form><div class="app-panel app-overflow"><table class="app-table"><thead><tr><th>ID</th><th>Người dùng</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${d.items.map((u) => `<tr><td>${u.id}</td><td>${View.escape(u.full_name)}<br>${View.escape(u.email)}<br>${View.escape(u.phone)}</td><td>${View.escape(View.label(u.role))}</td><td>${View.escape(View.label(u.status))}</td><td>${u.role !== "ADMIN" ? `<button data-user="${u.id}">Duyệt / khóa / vai trò</button>` : "Quản trị viên"}</td></tr>`).join("")}</tbody></table>${View.pager(d)}</div>`;
+
+    const roleTabs = [
+      { key: "", label: "Tất cả" },
+      { key: "driver", label: "Tài xế" },
+      { key: "merchant", label: "Chủ quán" },
+      { key: "customer", label: "Khách hàng" },
+      { key: "admin", label: "Quản trị" },
+    ];
+    const statusChips = [
+      { key: "", label: "Mọi trạng thái" },
+      { key: "ACTIVE", label: "Đang hoạt động" },
+      { key: "PENDING_APPROVAL", label: "Chờ duyệt" },
+      { key: "REJECTED", label: "Bị từ chối" },
+      { key: "SUSPENDED", label: "Tạm khóa" },
+    ];
+    const roleVariant = (role) =>
+      ({
+        DRIVER: "driver",
+        RESTAURANT_MANAGER: "merchant",
+        CUSTOMER: "customer",
+        ADMIN: "admin",
+      })[role] || "customer";
+    const statusBadgeClass = (status) =>
+      ({
+        ACTIVE: "app-badge app-badge--done",
+        PENDING_APPROVAL: "app-badge app-badge--pending",
+        REJECTED: "app-badge app-badge--cancelled",
+        SUSPENDED: "app-badge app-badge--cancelled",
+        UNVERIFIED: "app-badge app-badge--neutral",
+      })[status] || "app-badge app-badge--neutral";
+    const rowStateClass = (status) =>
+      ({
+        PENDING_APPROVAL: "user-row--pending",
+        REJECTED: "user-row--rejected",
+        SUSPENDED: "user-row--suspended",
+      })[status] || "";
+    const initialsOf = (name) => {
+      const parts = String(name || "?").trim().split(/\s+/).filter(Boolean);
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    };
+
+    this.root.innerHTML = `
+      <div class="app-row" style="margin-top:0;">
+        <div>
+          <h1 style="margin:0;">Quản lý người dùng</h1>
+          <p class="app-muted" style="margin:4px 0 0;">Phân loại nhanh theo vai trò, trạng thái duyệt và tìm kiếm thông tin tài khoản.</p>
+        </div>
+        <a href="/admin/partners/create-offline" class="app-button app-primary">+ Tạo đối tác trực tiếp</a>
+      </div>
+
+      <div class="order-stage-tabs" role="tablist" aria-label="Danh mục vai trò">
+        ${roleTabs
+          .map(
+            (t) => `<button type="button" class="order-stage-tab${this.filter === t.key ? " is-active" : ""}" data-role-tab="${t.key}">${View.escape(t.label)}</button>`,
+          )
+          .join("")}
+      </div>
+
+      <form class="app-panel">
+        <div class="user-toolbar">
+          <div class="user-search-group">
+            <input name="q" class="app-input" value="${View.escape(this.query)}" placeholder="Tìm tên, email hoặc SĐT..." />
+            <button type="submit">Tìm kiếm</button>
+          </div>
+          <div class="status-chip-bar" aria-label="Lọc trạng thái tài khoản">
+            ${statusChips
+              .map(
+                (s) => `<button type="button" class="status-chip${this.userStatus === s.key ? " is-active" : ""}" data-status-chip="${s.key}">${View.escape(s.label)}</button>`,
+              )
+              .join("")}
+          </div>
+        </div>
+      </form>
+
+      <div class="app-panel app-overflow">
+        <table class="app-table app-table--cards">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Người dùng</th>
+              <th>Vai trò</th>
+              <th>Trạng thái</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              d.items
+                .map((u) => {
+                  const rv = roleVariant(u.role);
+                  return `<tr class="${rowStateClass(u.status)}">
+                    <td data-label="ID"><span class="app-muted">#${u.id}</span></td>
+                    <td data-label="Người dùng">
+                      <div class="user-cell">
+                        <span class="user-avatar user-avatar--${rv}" aria-hidden="true">${View.escape(initialsOf(u.full_name))}</span>
+                        <div class="user-meta">
+                          <span class="user-meta-name">${View.escape(u.full_name)}</span>
+                          <span class="user-meta-sub">${View.escape(u.email)} · ${View.escape(u.phone)}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td data-label="Vai trò"><span class="role-badge role-badge--${rv}">${View.escape(View.label(u.role))}</span></td>
+                    <td data-label="Trạng thái"><span class="${statusBadgeClass(u.status)}"><span class="status-dot" aria-hidden="true"></span>${View.escape(View.label(u.status))}</span></td>
+                    <td data-label="Thao tác">${u.role !== "ADMIN" ? `<button data-user="${u.id}">Duyệt / khóa / vai trò</button>` : '<span class="app-muted">Quản trị viên</span>'}</td>
+                  </tr>`;
+                })
+                .join("") ||
+              `<tr><td colspan="5" style="text-align:center;padding:28px;color:#637468;">Không tìm thấy tài khoản nào phù hợp bộ lọc.</td></tr>`
+            }
+          </tbody>
+        </table>
+        ${View.pager(d)}
+      </div>
+    `;
+
     this.root.querySelector("form").onsubmit = (e) => {
       e.preventDefault();
       const v = View.values(e.currentTarget);
       this.query = v.q;
-      this.filter = v.role;
       this.page = 1;
       View.run(e.submitter, () => this.users());
     };
+    this.root.querySelectorAll("[data-role-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.filter = btn.dataset.roleTab || "";
+        this.page = 1;
+        View.run(btn, () => this.users());
+      });
+    });
+    this.root.querySelectorAll("[data-status-chip]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.userStatus = btn.dataset.statusChip || "";
+        this.page = 1;
+        View.run(btn, () => this.users());
+      });
+    });
     this.bindPager(() => this.users());
     this.root.querySelectorAll("[data-user]").forEach(
       (b) =>
         (b.onclick = () => {
           const u = d.items.find((x) => x.id === Number(b.dataset.user));
+          const statusOpts = ["ACTIVE", "PENDING_APPROVAL", "SUSPENDED"];
+          if (u.status === "REJECTED" && !statusOpts.includes("REJECTED")) {
+            statusOpts.push("REJECTED");
+          }
           const dialog = View.dialog(
             `Tài khoản #${u.id} — ${u.full_name}`,
-            `<form><label class="app-field">Vai trò<select name="role">${["CUSTOMER", "RESTAURANT_MANAGER", "DRIVER"].map((r) => `<option value="${r}" ${r === u.role ? "selected" : ""}>${View.escape(View.label(r))}</option>`).join("")}</select></label><label class="app-field">Trạng thái<select name="status">${["ACTIVE", "PENDING_APPROVAL", "SUSPENDED"].map((r) => `<option value="${r}" ${r === u.status ? "selected" : ""}>${View.escape(View.label(r))}</option>`).join("")}</select></label>${View.field("Lý do", "reason", "", "text", 'minlength="3" maxlength="255" required')}<p class="app-muted">Đổi vai trò chỉ dành cho tài khoản chưa phát sinh giao dịch.</p><button type="submit">Lưu</button></form>`,
+            `<form><label class="app-field">Vai trò<select name="role">${["CUSTOMER", "RESTAURANT_MANAGER", "DRIVER"].map((r) => `<option value="${r}" ${r === u.role ? "selected" : ""}>${View.escape(View.label(r))}</option>`).join("")}</select></label><label class="app-field">Trạng thái<select name="status">${statusOpts.map((r) => `<option value="${r}" ${r === u.status ? "selected" : ""}>${View.escape(View.label(r))}</option>`).join("")}</select></label>${View.field("Lý do", "reason", "", "text", 'minlength="3" maxlength="255" required')}<p class="app-muted">Đổi vai trò chỉ dành cho tài khoản chưa phát sinh giao dịch.</p><button type="submit">Lưu</button></form>`,
           );
           dialog.querySelector("form").onsubmit = (e) => {
             e.preventDefault();
@@ -115,7 +258,7 @@ class AdminPortal {
     const q = new URLSearchParams({ page: this.page, page_size: 15 });
     if (this.filter) q.set("kind", this.filter);
     const d = await App.api.get("/api/v1/admin/orders/incidents?" + q);
-    this.root.innerHTML = `<div class="app-row"><h1>Giám sát đơn bất thường</h1><button data-expire>Quét đơn chờ xác nhận quá hạn</button></div><div class="app-filter-bar"><label class="app-field-compact">Loại sự cố<select data-kind><option value="">Tất cả</option>${["CANCELLED", "UNASSIGNED", "DELAYED", "NO_DRIVER_ACCEPTED"].map((k) => `<option value="${k}" ${k === this.filter ? "selected" : ""}>${View.escape(View.label(k))}</option>`).join("")}</select></label></div><div class="app-panel">${d.items.map((o) => `<article class="app-row"><div><div class="app-card-header"><b>${View.escape(o.order_code)}</b>${View.statusBadge(o.internal_status)}</div><p class="app-muted">${View.escape(o.reasons.join(", "))}</p></div><button data-order="${o.order_id}">Chi tiết & can thiệp</button></article>`).join("") || "<p>Không có đơn bất thường.</p>"}${View.pager(d)}</div>`;
+    this.root.innerHTML = `<div class="app-row"><h1>Giám sát đơn bất thường</h1><button data-expire>Quét đơn chờ xác nhận quá hạn</button></div><div class="app-filter-bar"><label class="app-field-compact">Loại sự cố<select data-kind><option value="">Tất cả</option>${["CANCELLED", "UNASSIGNED", "DELAYED", "NO_DRIVER_ACCEPTED"].map((k) => `<option value="${k}" ${k === this.filter ? "selected" : ""}>${View.escape(View.label(k))}</option>`).join("")}</select></label></div><div class="app-panel">${d.items.map((o) => `<article class="app-row"><div><div class="app-card-header"><b>${View.escape(o.order_code)}</b>${View.statusBadge(o.internal_status)}</div><p class="app-muted">${View.escape(o.reasons.map((r) => View.label(r)).join(", "))}</p></div><button data-order="${o.order_id}">Chi tiết & can thiệp</button></article>`).join("") || "<p>Không có đơn bất thường.</p>"}${View.pager(d)}</div>`;
     this.bindPager(() => this.orders());
     this.root.querySelector("[data-kind]").onchange = (e) => {
       this.filter = e.target.value;
@@ -255,7 +398,7 @@ class AdminPortal {
       )
       .join(
         "",
-      )}</div><button type="submit">Lưu cấu hình</button><p class="app-muted">Ví được hạch toán ngay khi hoàn tất đơn. Bản này chưa có lịch chuyển khoản ngân hàng T+1/hằng tuần.</p></form><section class="app-panel"><h2>Voucher</h2><form data-voucher><div class="app-grid">${View.field("Mã", "code", "", "text", 'required minlength="3" maxlength="50"')}<label class="app-field">Loại<select name="discount_type"><option value="FIXED">Số tiền</option><option value="PERCENT">Phần trăm</option></select></label>${View.field("Mức giảm", "amount", 15000, "number", 'min="0.01" step="any" required')}${View.field("Đơn tối thiểu", "min_subtotal", 0, "number", 'min="0" step="any" required')}${View.field("Giới hạn lượt (để trống không giới hạn)", "usage_limit", "", "number", 'min="1"')}</div><button type="submit">Tạo voucher</button></form><div data-vouchers></div></section>`;
+      )}</div><button type="submit">Lưu cấu hình</button><p class="app-muted">Ví được hạch toán ngay khi hoàn tất đơn. Bản này chưa có lịch chuyển khoản ngân hàng T+1/hằng tuần.</p></form><section class="app-panel"><h2>Mã giảm giá</h2><form data-voucher><div class="app-grid">${View.field("Mã", "code", "", "text", 'required minlength="3" maxlength="50"')}<label class="app-field">Loại<select name="discount_type"><option value="FIXED">Số tiền</option><option value="PERCENT">Phần trăm</option></select></label>${View.field("Mức giảm", "amount", 15000, "number", 'min="0.01" step="any" required')}${View.field("Đơn tối thiểu", "min_subtotal", 0, "number", 'min="0" step="any" required')}${View.field("Giới hạn lượt (để trống không giới hạn)", "usage_limit", "", "number", 'min="1"')}</div><button type="submit">Tạo mã giảm giá</button></form><div data-vouchers></div></section>`;
     const ff = this.root.querySelector("[data-fees]");
     ff.onsubmit = (e) => {
       e.preventDefault();
@@ -285,7 +428,7 @@ class AdminPortal {
       box.innerHTML = d.items
         .map(
           (v) =>
-            `<div class="app-row"><span>${View.escape(v.code)} • ${v.discount_type} ${v.amount} • ${v.used_count}/${v.usage_limit ?? "∞"} lượt • ${v.is_active ? "Đang bật" : "Đã tắt"}</span><button data-code="${View.escape(v.code)}" data-active="${v.is_active}">${v.is_active ? "Tắt" : "Bật"}</button></div>`,
+            `<div class="app-row"><span>${View.escape(v.code)} • ${View.escape(View.label(v.discount_type))} ${v.amount} • ${v.used_count}/${v.usage_limit ?? "∞"} lượt • ${v.is_active ? "Đang bật" : "Đã tắt"}</span><button data-code="${View.escape(v.code)}" data-active="${v.is_active}">${v.is_active ? "Tắt" : "Bật"}</button></div>`,
         )
         .join("");
       box.querySelectorAll("button").forEach(
@@ -345,15 +488,31 @@ class AdminPortal {
         if (map && window.L) {
           drivers
             .filter((x) => x.latitude != null && x.longitude != null)
-            .forEach((x) =>
+            .forEach((x) => {
+              const icon = window.LaBepGPS?.makeIcon?.(
+                !x.gps_is_fresh
+                  ? "driver-stale"
+                  : x.is_busy
+                    ? "driver-busy"
+                    : "driver",
+                x.heading,
+              );
+              if (icon?.options?.html) {
+                icon.options.html = icon.options.html.replace(
+                  "<div ",
+                  '<div aria-hidden="true" ',
+                );
+              }
+              const titleText = `${x.name} • ${x.is_busy ? "Đang giao" : "Rảnh"} • ${x.gps_is_fresh ? "GPS mới" : "GPS cũ"}`;
               markers.push(
-                L.marker([x.latitude, x.longitude])
+                L.marker([x.latitude, x.longitude], {
+                  ...(icon ? { icon } : {}),
+                  title: titleText,
+                })
                   .addTo(map)
-                  .bindPopup(
-                    `${View.escape(x.name)} • ${x.is_busy ? "Đang giao" : "Rảnh"} • ${x.gps_is_fresh ? "GPS mới" : "GPS cũ"}`,
-                  ),
-              ),
-            );
+                  .bindPopup(View.escape(titleText)),
+              );
+            });
           d.hotspots.forEach((h) =>
             markers.push(
               L.circleMarker([h.latitude, h.longitude], {
@@ -399,6 +558,471 @@ class AdminPortal {
       },
       { once: true },
     );
+  }
+
+  _clearKycObjectUrls() {
+    if (!this._kycObjectUrls) return;
+    this._kycObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+    this._kycObjectUrls = [];
+  }
+
+  _renderKycThumb(containerEl, src, docType) {
+    const fallback =
+      KYC_PLACEHOLDER_BY_TYPE[docType] || "/static/images/kyc/cccd-front.svg";
+    const img = document.createElement("img");
+    const chosenSrc = src || fallback;
+    img.className = chosenSrc.startsWith("/static/images/kyc/")
+      ? "kyc-doc-thumb is-placeholder"
+      : "kyc-doc-thumb";
+    img.alt = View.label(docType || "CHỨNG TỪ");
+    img.addEventListener(
+      "error",
+      () => {
+        img.classList.add("is-placeholder");
+        if (img.getAttribute("src") !== fallback) img.src = fallback;
+      },
+      { once: true },
+    );
+    img.src = chosenSrc;
+    containerEl.replaceChildren(img);
+  }
+  async _loadProtectedDocPreview(doc, containerEl) {
+    if (!containerEl) return;
+    if (!doc?.preview_url) {
+      this._renderKycThumb(containerEl, "", doc?.doc_type);
+      return;
+    }
+    if (doc.preview_url.startsWith("/static/")) {
+      if ((doc.mime_type || "").toLowerCase() === "application/pdf") {
+        containerEl.innerHTML = `<div class="kyc-pdf-box"><span>Tài liệu PDF</span><a class="auth-secondary-btn" href="${View.escape(doc.preview_url)}" target="_blank" rel="noopener">Mở PDF</a></div>`;
+      } else {
+        this._renderKycThumb(containerEl, doc.preview_url, doc.doc_type);
+      }
+      return;
+    }
+
+    try {
+      const resp = await fetch(doc.preview_url, {
+        headers: App.api.token ? { Authorization: `Bearer ${App.api.token}` } : {},
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      this._kycObjectUrls = this._kycObjectUrls || [];
+      this._kycObjectUrls.push(objUrl);
+
+      if ((doc.mime_type || blob.type || "").toLowerCase().includes("pdf")) {
+        containerEl.innerHTML = `<div class="kyc-pdf-box"><span>Hồ sơ PDF (${Math.max(1, Math.round((doc.size_bytes || blob.size) / 1024))} KB)</span><a class="auth-secondary-btn" href="${objUrl}" target="_blank" rel="noopener">Xem tài liệu</a></div>`;
+      } else {
+        this._renderKycThumb(containerEl, objUrl, doc.doc_type);
+      }
+    } catch {
+      this._renderKycThumb(containerEl, "", doc.doc_type);
+    }
+  }
+
+  async verifications() {
+    this._clearKycObjectUrls();
+    if (this.kycRole === undefined) this.kycRole = "";
+    if (this.kycStatus === undefined) this.kycStatus = "PENDING_APPROVAL";
+
+    const params = new URLSearchParams();
+    if (this.kycRole) params.set("role", this.kycRole);
+    if (this.kycStatus !== "") params.set("status", this.kycStatus);
+    else params.set("status", "");
+
+    const data = await App.api.get(
+      `/api/v1/admin/verifications?${params.toString()}`,
+    );
+    const items = data.items || [];
+    if (!items.some((p) => p.user_id === this.selectedPartnerId)) {
+      this.selectedPartnerId = items[0]?.user_id ?? null;
+    }
+    const selected = items.find((p) => p.user_id === this.selectedPartnerId) || null;
+
+    const statusBadgeClass = (st) => {
+      if (st === "ACTIVE" || st === "APPROVED") return "app-badge app-badge--done";
+      if (st === "REJECTED") return "app-badge app-badge--cancelled";
+      return "app-badge app-badge--pending";
+    };
+
+    const profileSummary = (p) => {
+      if (p.role === "DRIVER" && p.profile) {
+        return `${View.label(p.profile.vehicle_type || "MOTORBIKE")} · ${p.profile.license_plate || "Chưa có biển số"}`;
+      }
+      if (p.role === "RESTAURANT_MANAGER" && p.profile) {
+        return `${p.profile.restaurant_name || p.full_name} · ${p.profile.address || ""}`;
+      }
+      return p.phone || "";
+    };
+
+    this.root.innerHTML = `
+      <div class="app-row" style="margin-bottom:14px;">
+        <div>
+          <h1 style="margin:0;">Duyệt đối tác KYC</h1>
+          <p class="app-muted" style="margin:4px 0 0;">Kiểm tra giấy tờ xác minh của tài xế và nhà hàng trước khi kích hoạt hoạt động.</p>
+        </div>
+        <a class="auth-submit-btn" style="width:auto;text-decoration:none;display:inline-flex;align-items:center;" href="/admin/partners/create-offline">+ Tạo đối tác trực tiếp</a>
+      </div>
+
+      <form class="app-panel" data-kyc-filter>
+        <div class="app-grid">
+          <label class="app-field">
+            Vai trò đối tác
+            <select name="role">
+              <option value="" ${this.kycRole === "" ? "selected" : ""}>Tất cả vai trò</option>
+              <option value="DRIVER" ${this.kycRole === "DRIVER" ? "selected" : ""}>Tài xế</option>
+              <option value="RESTAURANT" ${this.kycRole === "RESTAURANT" ? "selected" : ""}>Nhà hàng</option>
+            </select>
+          </label>
+          <label class="app-field">
+            Trạng thái hồ sơ
+            <select name="status">
+              <option value="PENDING_APPROVAL" ${this.kycStatus === "PENDING_APPROVAL" ? "selected" : ""}>Chờ duyệt</option>
+              <option value="REJECTED" ${this.kycStatus === "REJECTED" ? "selected" : ""}>Đã từ chối</option>
+              <option value="ACTIVE" ${this.kycStatus === "ACTIVE" ? "selected" : ""}>Đang hoạt động</option>
+              <option value="" ${this.kycStatus === "" ? "selected" : ""}>Tất cả trạng thái</option>
+            </select>
+          </label>
+        </div>
+        <button type="submit">Lọc danh sách (${items.length})</button>
+      </form>
+
+      ${
+        items.length === 0
+          ? `<div class="app-panel"><p class="app-muted" style="margin:0;">Không có hồ sơ đối tác nào phù hợp với bộ lọc hiện tại.</p></div>`
+          : `<div class="kyc-review-layout">
+              <div class="kyc-queue-list">
+                ${items
+                  .map(
+                    (p) => `
+                  <button type="button" class="kyc-queue-item ${p.user_id === selected?.user_id ? "is-selected" : ""}" data-select-partner="${p.user_id}">
+                    <div class="app-row" style="width:100%;margin:0;">
+                      <b>${View.escape(p.full_name)}</b>
+                      <span class="${statusBadgeClass(p.status)}">${View.escape(View.label(p.status))}</span>
+                    </div>
+                    <div class="app-muted" style="font-size:12.5px;">${View.escape(View.label(p.role))} · ${View.escape(p.phone)}</div>
+                    <div class="app-muted" style="font-size:12px;">${View.escape(profileSummary(p))} · ${(p.documents || []).length} chứng từ</div>
+                  </button>`,
+                  )
+                  .join("")}
+              </div>
+
+              ${
+                selected
+                  ? `<section class="app-panel" data-partner-detail="${selected.user_id}">
+                      <div class="app-row" style="margin-bottom:10px;">
+                        <div>
+                          <h2 style="margin:0;">${View.escape(selected.full_name)}</h2>
+                          <div class="app-muted" style="font-size:13px;">${View.escape(View.label(selected.role))} · SĐT: <b>${View.escape(selected.phone)}</b>${selected.email ? ` · ${View.escape(selected.email)}` : ""}</div>
+                        </div>
+                        <span class="${statusBadgeClass(selected.status)}">${View.escape(View.label(selected.status))}</span>
+                      </div>
+
+                      <div style="padding:12px 14px;border-radius:11px;background:#f8faf6;border:1px solid #e1e8dd;font-size:13.5px;margin-bottom:14px;">
+                        ${
+                          selected.role === "DRIVER"
+                            ? `<div><b>Loại xe:</b> ${View.escape(View.label(selected.profile?.vehicle_type || "MOTORBIKE"))} &nbsp;|&nbsp; <b>Biển số:</b> ${View.escape(selected.profile?.license_plate || "—")}</div>`
+                            : `<div><b>Tên quán:</b> ${View.escape(selected.profile?.restaurant_name || "—")}<br><b>Địa chỉ:</b> ${View.escape(selected.profile?.address || "—")}<br><b>Giờ mở cửa:</b> ${View.escape(selected.profile?.opening_time || "07:00")} – ${View.escape(selected.profile?.closing_time || "21:30")}</div>`
+                        }
+                        ${
+                          selected.created_by_admin_id
+                            ? `<div style="margin-top:6px;color:#146345;"><b>Tiếp nhận trực tiếp</b> (Admin #${selected.created_by_admin_id})</div>`
+                            : ""
+                        }
+                      </div>
+
+                      ${
+                        selected.reject_reason
+                          ? `<div class="auth-alert auth-alert--error"><b>Lý do từ chối gần nhất:</b> ${View.escape(selected.reject_reason)}</div>`
+                          : ""
+                      }
+
+                      <h3 style="margin:8px 0 6px;font-size:15px;">Giấy tờ đính kèm (${(selected.documents || []).length})</h3>
+                      ${
+                        (selected.documents || []).length === 0
+                          ? `<p class="app-muted">Đối tác chưa tải lên chứng từ nào.</p>`
+                          : `<div class="kyc-doc-grid">
+                              ${selected.documents
+                                .map(
+                                  (d) => `
+                                <div class="kyc-doc-card">
+                                  <div data-doc-preview="${d.doc_id}"><div class="kyc-pdf-box">Đang tải…</div></div>
+                                  <div class="app-row" style="margin:0;">
+                                    <div style="font-size:13px;font-weight:700;color:#1d362b;">${View.escape(View.label(d.doc_type))}</div>
+                                    <span class="${statusBadgeClass(d.review_status)}" style="font-size:11px;">${View.escape(View.label(d.review_status))}</span>
+                                  </div>
+                                </div>`,
+                                )
+                                .join("")}
+                            </div>`
+                      }
+
+                      <div class="app-actions" style="margin-top:16px;">
+                        ${
+                          selected.status !== "ACTIVE"
+                            ? `<button type="button" class="app-primary" data-kyc-approve="${selected.user_id}">Phê duyệt & kích hoạt</button>`
+                            : ""
+                        }
+                        ${
+                          selected.status !== "REJECTED"
+                            ? `<button type="button" class="app-danger-soft" data-kyc-reject="${selected.user_id}">Từ chối hồ sơ</button>`
+                            : ""
+                        }
+                      </div>
+                    </section>`
+                  : ""
+              }
+            </div>`
+      }
+    `;
+
+    // Bind filter form
+    const filterForm = this.root.querySelector("[data-kyc-filter]");
+    filterForm?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const v = View.values(filterForm);
+      this.kycRole = v.role;
+      this.kycStatus = v.status;
+      View.run(e.submitter, () => this.verifications());
+    });
+
+    // Bind master queue selection
+    this.root.querySelectorAll("[data-select-partner]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.selectedPartnerId = Number(btn.dataset.selectPartner);
+        this.verifications();
+      });
+    });
+
+    // Load protected previews with Admin Bearer token
+    if (selected?.documents?.length) {
+      selected.documents.forEach((doc) => {
+        const box = this.root.querySelector(`[data-doc-preview="${doc.doc_id}"]`);
+        this._loadProtectedDocPreview(doc, box);
+      });
+    }
+
+    // Bind Approve
+    this.root.querySelector("[data-kyc-approve]")?.addEventListener("click", async (e) => {
+      const uid = Number(e.currentTarget.dataset.kycApprove);
+      if (
+        !(await View.confirm(
+          "Phê duyệt đối tác?",
+          "Tài khoản đối tác sẽ được kích hoạt ngay để nhận đơn / vận hành quán.",
+        ))
+      ) {
+        return;
+      }
+      await View.run(e.currentTarget, async () => {
+        await App.api.post(`/api/v1/admin/verifications/${uid}/approve`, {
+          note: "Đã kiểm tra đầy đủ hồ sơ hợp lệ",
+        });
+        View.toast("Đã phê duyệt đối tác thành công.");
+        await this.verifications();
+      });
+    });
+
+    // Bind Reject
+    this.root.querySelector("[data-kyc-reject]")?.addEventListener("click", async (e) => {
+      const uid = Number(e.currentTarget.dataset.kycReject);
+      const reason = await View.prompt(
+        "Từ chối hồ sơ đối tác",
+        "Lý do từ chối (bắt buộc — hiển thị cho đối tác để bổ sung)",
+        {
+          placeholder: "Ví dụ: Ảnh CCCD bị lóa hoặc giấy ATTP hết hạn",
+          required: true,
+          minlength: 3,
+          danger: true,
+        },
+      );
+      if (!reason) return;
+      await View.run(e.currentTarget, async () => {
+        await App.api.post(`/api/v1/admin/verifications/${uid}/reject`, {
+          reject_reason: reason,
+        });
+        View.toast("Đã từ chối hồ sơ đối tác.");
+        await this.verifications();
+      });
+    });
+  }
+
+  async createOfflinePartner() {
+    this.root.innerHTML = `
+      <div class="app-row" style="margin-bottom:14px;">
+        <div>
+          <h1 style="margin:0;">Tạo đối tác trực tiếp tại văn phòng</h1>
+          <p class="app-muted" style="margin:4px 0 0;">Tiếp nhận và kích hoạt ngay tài khoản Tài xế hoặc Nhà hàng đăng ký trực tiếp (bỏ qua bước OTP và hàng đợi chờ duyệt).</p>
+        </div>
+        <a class="auth-secondary-btn" style="text-decoration:none;" href="/admin/verifications">← Quay lại hàng đợi KYC</a>
+      </div>
+
+      <div id="offlinePartnerAlert" class="auth-alert hidden" role="alert"></div>
+
+      <form id="offlinePartnerForm" class="app-panel">
+        <div class="auth-form-grid">
+          <div class="auth-field is-full">
+            <label for="offRole">Loại đối tác</label>
+            <select id="offRole" name="role">
+              <option value="DRIVER">Tài xế giao hàng</option>
+              <option value="RESTAURANT_MANAGER">Nhà hàng / Quán ăn</option>
+            </select>
+          </div>
+          <div class="auth-field">
+            <label for="offName">Họ và tên người đại diện / tài xế</label>
+            <input id="offName" name="full_name" type="text" placeholder="Lê Quốc Bảo" required />
+          </div>
+          <div class="auth-field">
+            <label for="offPhone">Số điện thoại</label>
+            <input id="offPhone" name="phone_number" type="tel" placeholder="0988776655" pattern="^\\+?[0-9]{9,15}$" required />
+          </div>
+          <div class="auth-field">
+            <label for="offEmail">Email (tùy chọn)</label>
+            <input id="offEmail" name="email" type="email" placeholder="doitac@example.com" />
+          </div>
+          <div class="auth-field">
+            <label for="offPass">Mật khẩu khởi tạo</label>
+            <input id="offPass" name="password" type="password" minlength="8" placeholder="Tối thiểu 8 ký tự" required />
+          </div>
+        </div>
+
+        <div data-off-section="DRIVER" class="auth-form-grid" style="margin-top:14px;">
+          <div class="auth-field">
+            <label for="offVehicle">Loại xe</label>
+            <select id="offVehicle" name="vehicle_type">
+              <option value="MOTORBIKE">Xe máy</option>
+              <option value="ELECTRIC_SCOOTER">Xe máy điện</option>
+              <option value="BICYCLE">Xe đạp</option>
+              <option value="CAR">Ô tô</option>
+            </select>
+          </div>
+          <div class="auth-field">
+            <label for="offPlate">Biển số xe</label>
+            <input id="offPlate" name="license_plate" type="text" placeholder="59D2-998.81" required />
+          </div>
+        </div>
+
+        <div data-off-section="RESTAURANT_MANAGER" class="auth-form-grid hidden" style="margin-top:14px;">
+          <div class="auth-field is-full">
+            <label for="offRestName">Tên nhà hàng / quán ăn</label>
+            <input id="offRestName" name="restaurant_name" type="text" placeholder="Cơm Tấm Ba Ghiền" disabled />
+          </div>
+          <div class="auth-field is-full">
+            <label for="offRestAddr">Địa chỉ quán</label>
+            <input id="offRestAddr" name="restaurant_address" type="text" placeholder="84 Đặng Văn Ngữ, Phú Nhuận, TP.HCM" disabled />
+            <input type="hidden" name="latitude" value="" disabled />
+            <input type="hidden" name="longitude" value="" disabled />
+          </div>
+          <div class="auth-field is-full" data-off-location-picker></div>
+          <div class="auth-field">
+            <label for="offOpen">Giờ mở cửa</label>
+            <input id="offOpen" name="opening_time" type="time" value="07:00" disabled />
+          </div>
+          <div class="auth-field">
+            <label for="offClose">Giờ đóng cửa</label>
+            <input id="offClose" name="closing_time" type="time" value="21:30" disabled />
+          </div>
+        </div>
+
+        <div style="margin-top:18px;padding-top:14px;border-top:1px solid #e4ebe0;">
+          <h3 style="margin:0 0 6px;font-size:14.5px;">Bản scan chứng từ đính kèm (tùy chọn — JPG, PNG hoặc PDF ≤ 5 MB)</h3>
+          <div data-off-docs="DRIVER" class="auth-form-grid" style="margin-top:10px;">
+            <div class="auth-field">
+              <label for="docCccdFront">CCCD mặt trước</label>
+              ${View.uploadControl({ id: "docCccdFront", name: "CCCD_FRONT" })}
+            </div>
+            <div class="auth-field">
+              <label for="docCccdBack">CCCD mặt sau</label>
+              ${View.uploadControl({ id: "docCccdBack", name: "CCCD_BACK" })}
+            </div>
+            <div class="auth-field is-full">
+              <label for="docDriverLicense">Giấy phép lái xe</label>
+              ${View.uploadControl({ id: "docDriverLicense", name: "DRIVER_LICENSE" })}
+            </div>
+          </div>
+          <div data-off-docs="RESTAURANT_MANAGER" class="auth-form-grid hidden" style="margin-top:10px;">
+            <div class="auth-field">
+              <label for="docBiz">Giấy phép kinh doanh</label>
+              ${View.uploadControl({ id: "docBiz", name: "BUSINESS_LICENSE", disabled: true })}
+            </div>
+            <div class="auth-field">
+              <label for="docAttp">Chứng nhận ATTP</label>
+              ${View.uploadControl({ id: "docAttp", name: "FOOD_SAFETY_CERT", disabled: true })}
+            </div>
+            <div class="auth-field is-full">
+              <label for="docStorePhoto">Ảnh mặt tiền quán</label>
+              ${View.uploadControl({ id: "docStorePhoto", name: "STORE_PHOTO", disabled: true })}
+            </div>
+          </div>
+        </div>
+
+        <div class="app-actions" style="margin-top:18px;">
+          <button type="submit" class="app-primary">Tạo & kích hoạt đối tác ngay</button>
+        </div>
+      </form>
+    `;
+
+    const roleSelect = document.getElementById("offRole");
+    const alertBox = document.getElementById("offlinePartnerAlert");
+    const form = document.getElementById("offlinePartnerForm");
+    View.wireUploadControls(form);
+    const picker = new App.LocationPicker(
+      form.querySelector("[data-off-location-picker]"),
+      {
+        address: form.elements.restaurant_address,
+        latitude: form.elements.latitude,
+        longitude: form.elements.longitude,
+      },
+    );
+
+    const toggleRoleSections = () => {
+      const isDriver = roleSelect.value === "DRIVER";
+      form.querySelectorAll("[data-off-section], [data-off-docs]").forEach((el) => {
+        const match =
+          (el.dataset.offSection || el.dataset.offDocs) === roleSelect.value;
+        el.classList.toggle("hidden", !match);
+        el.querySelectorAll("input, select").forEach((inp) => {
+          inp.disabled = !match;
+          if (inp.name === "license_plate") inp.required = isDriver;
+          if (
+            inp.name === "restaurant_name" ||
+            inp.name === "restaurant_address"
+          ) {
+            inp.required = !isDriver;
+          }
+        });
+      });
+    };
+
+    roleSelect.addEventListener("change", toggleRoleSections);
+    toggleRoleSections();
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      alertBox.className = "auth-alert hidden";
+      const fd = new FormData(form);
+      await View.run(e.submitter, async () => {
+        try {
+          const created = await App.api.post(
+            "/api/v1/admin/partners/create-offline",
+            fd,
+          );
+          alertBox.className = "auth-alert auth-alert--success";
+          alertBox.innerHTML = `<b>Đã tạo & kích hoạt thành công!</b> ${View.escape(created.full_name)} (${View.escape(View.label(created.role))}) — Trạng thái: <b>${View.escape(View.label(created.status))}</b> (Admin #${created.created_by_admin_id}).`;
+          alertBox.classList.remove("hidden");
+          View.toast("Đã tạo đối tác trực tiếp và kích hoạt ngay.");
+          form.reset();
+          form.elements.latitude.value = "";
+          form.elements.longitude.value = "";
+          picker.status();
+          toggleRoleSections();
+        } catch (err) {
+          alertBox.className = "auth-alert auth-alert--error";
+          alertBox.textContent = err.message || "Không thể tạo đối tác.";
+          alertBox.classList.remove("hidden");
+        }
+      });
+    });
   }
 }
 document.addEventListener("DOMContentLoaded", () => {

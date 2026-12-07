@@ -1,8 +1,15 @@
 /* Shared API client: one refresh operation for concurrent 401s, no fake success. */
 class ApiError extends Error {
   constructor(status, detail) {
-    super(typeof detail === "string" ? detail : JSON.stringify(detail));
+    const message =
+      typeof detail === "string"
+        ? detail
+        : detail && typeof detail === "object" && detail.message
+          ? detail.message
+          : JSON.stringify(detail);
+    super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 class ApiClient {
@@ -116,6 +123,22 @@ class View {
         ACTIVE: "Đang hoạt động",
         SUSPENDED: "Đã khóa",
         PENDING_APPROVAL: "Chờ duyệt",
+        UNVERIFIED: "Chưa xác thực OTP",
+        REJECTED: "Bị từ chối",
+        CCCD: "CCCD",
+        CCCD_FRONT: "CCCD mặt trước",
+        CCCD_BACK: "CCCD mặt sau",
+        DRIVER_LICENSE: "Giấy phép lái xe",
+        VEHICLE_REG: "Giấy đăng ký xe",
+        BUSINESS_LICENSE: "Giấy phép kinh doanh",
+        FOOD_SAFETY_CERT: "Chứng nhận ATTP",
+        STORE_PHOTO: "Ảnh mặt tiền quán",
+        MOTORBIKE: "Xe máy",
+        ELECTRIC_SCOOTER: "Xe máy điện",
+        BICYCLE: "Xe đạp",
+        CAR: "Ô tô",
+        PENDING: "Chờ duyệt",
+        APPROVED: "Đã duyệt",
         CUSTOMER: "Khách hàng",
         RESTAURANT_MANAGER: "Chủ quán",
         DRIVER: "Tài xế",
@@ -191,11 +214,7 @@ class View {
     const user = App.api.user;
     if (!App.api.token || !user) {
       root.innerHTML = "";
-      if (window.location.pathname !== "/") {
-        window.location.replace("/?login=1");
-      } else {
-        document.getElementById("modal_login")?.showModal();
-      }
+      window.location.replace("/login");
       return false;
     }
     if (role && user.role !== role) {
@@ -329,5 +348,173 @@ class View {
       ? this.escape(value)
       : "";
   }
+  static uploadControl({
+    id = "",
+    name,
+    accept = ".jpg,.jpeg,.png,.pdf",
+    required = false,
+    disabled = false,
+    placeholder = "Chưa chọn tệp",
+  } = {}) {
+    const idAttr = id ? `id="${this.escape(id)}" ` : "";
+    const reqAttr = required ? "required " : "";
+    const disAttr = disabled ? "disabled " : "";
+    return `<label class="app-upload-control" data-upload-placeholder="${this.escape(placeholder)}"><input ${idAttr}name="${this.escape(name)}" type="file" class="sr-only" accept="${this.escape(accept)}" ${reqAttr}${disAttr}/><span class="app-upload-btn">Chọn tệp</span><span class="app-upload-name">${this.escape(placeholder)}</span><button type="button" class="app-upload-clear" hidden>Bỏ chọn</button></label>`;
+  }
+  static wireUploadControls(root) {
+    if (!root) return;
+    const syncControl = (ctrl) => {
+      const inp = ctrl.querySelector('input[type="file"]');
+      const nameEl = ctrl.querySelector(".app-upload-name");
+      const clearBtn = ctrl.querySelector(".app-upload-clear");
+      const placeholder = ctrl.dataset.uploadPlaceholder || "Chưa chọn tệp";
+      const file = inp?.files?.[0];
+      if (file) {
+        const sizeLabel =
+          file.size >= 1024 * 1024
+            ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+            : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+        if (nameEl) nameEl.textContent = `${file.name} (${sizeLabel})`;
+        ctrl.classList.add("has-file");
+        if (clearBtn) clearBtn.hidden = false;
+      } else {
+        if (nameEl) nameEl.textContent = placeholder;
+        ctrl.classList.remove("has-file");
+        if (clearBtn) clearBtn.hidden = true;
+      }
+    };
+    root.querySelectorAll(".app-upload-control").forEach((ctrl) => {
+      const inp = ctrl.querySelector('input[type="file"]');
+      const clearBtn = ctrl.querySelector(".app-upload-clear");
+      inp?.addEventListener("change", () => syncControl(ctrl));
+      clearBtn?.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (inp) {
+          inp.value = "";
+          inp.dispatchEvent(new Event("change", { bubbles: true }));
+        } else {
+          syncControl(ctrl);
+        }
+      });
+      syncControl(ctrl);
+    });
+    const form = root.tagName === "FORM" ? root : root.querySelector("form");
+    form?.addEventListener("reset", () => {
+      setTimeout(() => {
+        root.querySelectorAll(".app-upload-control").forEach(syncControl);
+      }, 0);
+    });
+  }
 }
+
+function getViValidationMessage(el) {
+  const v = el?.validity;
+  if (!v) return "Thông tin chưa hợp lệ.";
+  if (v.badInput) {
+    return el.type === "number"
+      ? "Vui lòng nhập số hợp lệ."
+      : "Giá trị nhập vào chưa đúng định dạng.";
+  }
+  if (v.valueMissing) {
+    if (el.type === "checkbox" || el.type === "radio") {
+      return "Vui lòng chọn mục này để tiếp tục.";
+    }
+    if (el.type === "file") return "Vui lòng chọn tệp đính kèm.";
+    if (el.tagName === "SELECT") return "Vui lòng chọn một giá trị.";
+    return "Vui lòng điền thông tin này.";
+  }
+  if (v.typeMismatch) {
+    if (el.type === "email") return "Vui lòng nhập địa chỉ email hợp lệ.";
+    if (el.type === "url") return "Vui lòng nhập đường dẫn (URL) hợp lệ.";
+    return "Định dạng dữ liệu chưa hợp lệ.";
+  }
+  if (v.rangeUnderflow) return `Giá trị tối thiểu là ${el.min}.`;
+  if (v.rangeOverflow) return `Giá trị tối đa là ${el.max}.`;
+  if (v.tooShort) return `Vui lòng nhập tối thiểu ${el.minLength} ký tự.`;
+  if (v.tooLong) return `Vui lòng nhập tối đa ${el.maxLength} ký tự.`;
+  if (v.stepMismatch) return "Giá trị chưa đúng bước nhảy hợp lệ.";
+  if (v.patternMismatch) {
+    return el.title || "Định dạng nhập vào chưa đúng yêu cầu.";
+  }
+  return el.validationMessage || "Thông tin chưa hợp lệ.";
+}
+
+function clearFieldValidationError(el) {
+  if (!el || typeof el.closest !== "function") return;
+  const uploadCtrl = el.closest(".app-upload-control");
+  (uploadCtrl || el).classList.remove("is-invalid");
+  const container = el.closest(
+    ".app-field, .auth-field, .app-field-compact, .app-option",
+  );
+  if (container) {
+    container.querySelectorAll(":scope > .field-error-msg").forEach((n) => n.remove());
+  } else {
+    const anchor = el.closest(".auth-pass-wrap, .app-upload-control") || el;
+    const next = anchor.nextElementSibling;
+    if (next?.classList.contains("field-error-msg")) next.remove();
+  }
+}
+
+function installVietnameseFormValidation() {
+  if (window.__labepViValidationInstalled) return;
+  window.__labepViValidationInstalled = true;
+  let focusPending = false;
+  document.addEventListener(
+    "invalid",
+    (e) => {
+      const el = e.target;
+      if (!el || !el.validity) return;
+      e.preventDefault();
+      clearFieldValidationError(el);
+      const uploadCtrl = el.closest(".app-upload-control");
+      (uploadCtrl || el).classList.add("is-invalid");
+      const msgEl = document.createElement("span");
+      msgEl.className = "field-error-msg";
+      msgEl.setAttribute("role", "alert");
+      msgEl.textContent = getViValidationMessage(el);
+      const container = el.closest(
+        ".app-field, .auth-field, .app-field-compact, .app-option",
+      );
+      if (container) {
+        container.appendChild(msgEl);
+      } else {
+        const anchor = el.closest(".auth-pass-wrap, .app-upload-control") || el;
+        anchor.insertAdjacentElement("afterend", msgEl);
+      }
+      if (!focusPending) {
+        focusPending = true;
+        setTimeout(() => {
+          focusPending = false;
+        }, 0);
+        try {
+          el.focus({ preventScroll: false });
+        } catch {}
+      }
+    },
+    true,
+  );
+  const clearHandler = (e) => {
+    const el = e.target;
+    clearFieldValidationError(el);
+    if (el?.type === "radio" && el.name && el.form) {
+      el.form
+        .querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)
+        .forEach(clearFieldValidationError);
+    }
+  };
+  document.addEventListener("input", clearHandler, true);
+  document.addEventListener("change", clearHandler, true);
+  document.addEventListener(
+    "reset",
+    (e) => {
+      const form = e.target;
+      if (!form?.querySelectorAll) return;
+      form.querySelectorAll(".is-invalid").forEach((n) => n.classList.remove("is-invalid"));
+      form.querySelectorAll(".field-error-msg").forEach((n) => n.remove());
+    },
+    true,
+  );
+}
+installVietnameseFormValidation();
 window.App = { api: new ApiClient(), View };

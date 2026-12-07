@@ -25,8 +25,8 @@ class DishPicker {
       const form = e.currentTarget;
       View.run(e.submitter, async () => {
         if (!App.api.token) {
-          document.getElementById("modal_login")?.showModal();
-          throw new Error("Vui lòng đăng nhập khách hàng.");
+          window.location.href = "/login";
+          return;
         }
         const v = View.values(form),
           selected_toppings = [];
@@ -138,8 +138,9 @@ App.DishDetailPanel=DishDetailPanel;App.RestaurantBrowser=RestaurantBrowser;
 class CustomerPortal {
   constructor(root) {
     this.root = root;
-    this.page = 1;
-    this.status = "";
+    const sp = new URLSearchParams(location.search);
+    this.page = Math.max(1, Number(sp.get("page")) || 1);
+    this.status = sp.get("status") || "";
   }
   async init() {
     try {
@@ -154,7 +155,7 @@ class CustomerPortal {
     const id = location.pathname.split("/").pop(),
       m = await App.api.get(`/api/v1/customer/restaurants/${id}/menu`),
       r = m.restaurant;
-    this.root.innerHTML = `<h1>${View.escape(r.name)}</h1><p>${View.escape(r.address)} • ★ ${r.rating_avg} • ${r.is_open ? "Mở cửa" : "Đóng cửa"}</p><p class="delivery-policy">Quán nhận giao trong phạm vi ${r.max_delivery_radius_km} km.</p><nav class="app-row">${m.categories.map((c) => `<a href="#category-${c.id}">${View.escape(c.name)}</a>`).join("")}</nav>${m.categories.map((c) => `<h2 id="category-${c.id}">${View.escape(c.name)}</h2><div class="app-grid">${c.dishes.map((d) => `<article class="app-card">${App.ui.foodImage(d.image_url,d.name,"menu-food-photo")}<h3>${View.escape(d.name)}</h3><p>${View.escape(d.description)}</p><p>${View.money(d.price)}</p><button data-dish="${d.id}" ${!r.is_open || !d.is_available ? "disabled" : ""}>Tùy biến & thêm</button></article>`).join("")}</div>`).join("")}`;
+    this.root.innerHTML = `<h1>${View.escape(r.name)}</h1><p>${View.escape(r.address)} • ★ ${r.rating_avg} • ${r.is_open ? "Mở cửa" : "Đóng cửa"}</p><p class="delivery-policy">Quán nhận giao trong phạm vi ${r.max_delivery_radius_km} km.</p><nav class="app-row">${m.categories.map((c) => `<a href="#category-${c.id}">${View.escape(c.name)}</a>`).join("")}</nav>${m.categories.map((c) => `<h2 id="category-${c.id}">${View.escape(c.name)}</h2><div class="app-grid">${c.dishes.map((d) => `<article class="app-card restaurant-dish-card">${App.ui.foodImage(d.image_url,d.name,"menu-food-photo")}<div class="restaurant-dish-body"><h3>${View.escape(d.name)}</h3><p class="restaurant-dish-desc">${View.escape(d.description||"Món ngon được chuẩn bị khi bạn đặt.")}</p><div class="restaurant-dish-footer"><b class="restaurant-dish-price">${View.money(d.price)}</b><button type="button" class="restaurant-dish-btn" data-dish="${d.id}" ${!r.is_open || !d.is_available ? "disabled" : ""}>${!r.is_open ? "Đóng cửa" : !d.is_available ? "Tạm hết" : "+ Tùy biến & thêm"}</button></div></div></article>`).join("")}</div>`).join("")}`;
     this.root.onclick = (e) => {
       const b = e.target.closest("[data-dish]");
       if (b)
@@ -165,7 +166,11 @@ class CustomerPortal {
   }
   async cart() {
     const q = await App.api.get("/api/v1/customer/cart");
-    this.root.innerHTML = `<h1>Giỏ hàng</h1><div class="app-panel">${q.items.map((i) => `<article class="app-row"><div><b>${View.escape(i.name)}</b><p>${View.escape((i.selected_toppings || []).map((t) => t.option).join(", "))} • ${View.escape(i.note)}</p><p>${View.money(i.line_total)}</p>${i.issues?.length ? `<p class="app-error">${View.escape(i.issues.join("; "))}</p>` : ""}</div><div class="app-actions" style="margin-top:0"><button aria-label="Giảm số lượng ${View.escape(i.name)}" data-qty="${i.id}" data-next="${i.quantity - 1}" ${i.quantity <= 1 ? "disabled" : ""}>−</button> <span>${i.quantity}</span> <button aria-label="Tăng số lượng ${View.escape(i.name)}" data-qty="${i.id}" data-next="${i.quantity + 1}" ${i.quantity >= 99 ? "disabled" : ""}>+</button> <button data-edit="${i.id}">Tùy chọn</button> <button class="app-danger-soft" data-remove="${i.id}">Xóa</button></div></article>`).join("") || "<p>Giỏ đang trống.</p>"}<hr><p>Tạm tính: ${View.money(q.subtotal)}</p><p>Phí giao dự kiến: ${View.money(q.estimated_delivery_fee)}; chốt theo địa chỉ khi thanh toán.</p>${q.items.length ? '<div class="app-actions"><button class="app-danger-soft" data-clear>Xóa giỏ</button><a href="/checkout" class="app-button app-primary">Tiến hành đặt hàng →</a></div>' : ""}</div>`;
+    const cartRestName = q.restaurant_name ? `<p class="app-muted" style="margin:0 0 12px;">Quán: <strong>${View.escape(q.restaurant_name)}</strong></p>` : "";
+    this.root.innerHTML = `<h1>Giỏ hàng</h1><div class="app-panel">${cartRestName}${q.items.map((i) => {
+      const itemRest = i.restaurant_name || q.restaurant_name;
+      return `<article class="app-row cart-item-row"><div class="cart-item-main">${App.ui.foodImage(i.image_url, i.name, "cart-item-thumb")}<div><b>${View.escape(i.name)}</b>${itemRest ? `<div class="app-muted" style="font-size:12px;">${View.escape(itemRest)}</div>` : ""}<p>${View.escape((i.selected_toppings || []).map((t) => t.option).join(", "))}${i.note ? ` • ${View.escape(i.note)}` : ""}</p><p>${View.money(i.line_total)}</p>${i.issues?.length ? `<p class="app-error">${View.escape(i.issues.join("; "))}</p>` : ""}</div></div><div class="app-actions" style="margin-top:0"><button aria-label="Giảm số lượng ${View.escape(i.name)}" data-qty="${i.id}" data-next="${i.quantity - 1}" ${i.quantity <= 1 ? "disabled" : ""}>−</button> <span>${i.quantity}</span> <button aria-label="Tăng số lượng ${View.escape(i.name)}" data-qty="${i.id}" data-next="${i.quantity + 1}" ${i.quantity >= 99 ? "disabled" : ""}>+</button> <button data-edit="${i.id}">Tùy chọn</button> <button class="app-danger-soft" data-remove="${i.id}">Xóa</button></div></article>`;
+    }).join("") || "<p>Giỏ đang trống.</p>"}<hr><p>Tạm tính: ${View.money(q.subtotal)}</p><p>Phí giao dự kiến: ${View.money(q.estimated_delivery_fee)}; chốt theo địa chỉ khi thanh toán.</p>${q.items.length ? '<div class="app-actions"><button class="app-danger-soft" data-clear>Xóa giỏ</button><a href="/checkout" class="app-button app-primary">Tiến hành đặt hàng →</a></div>' : ""}</div>`;
     this.root.onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;
@@ -205,11 +210,16 @@ class CustomerPortal {
     };
   }
   async checkout() {
-    const [profile, vouchers] = await Promise.all([
+    const [cart, profile, vouchers] = await Promise.all([
+        App.api.get("/api/v1/customer/cart"),
         App.api.get("/api/v1/customer/profile"),
         App.api.get("/api/v1/customer/vouchers"),
-      ]),
-      addresses = profile.addresses || [],
+      ]);
+    if (!cart?.items?.length) {
+      this.root.innerHTML = `<h1>Xác nhận đặt hàng</h1><div class="app-panel" style="text-align:center;padding:36px 20px;"><h2>Giỏ hàng đang trống</h2><p class="app-muted">Hãy thêm món ăn yêu thích vào giỏ trước khi tiến hành thanh toán.</p><div class="app-actions" style="justify-content:center;margin-top:16px;"><a href="/" class="app-button app-primary">Khám phá món ngon</a></div></div>`;
+      return;
+    }
+    const addresses = profile.addresses || [],
       first = addresses.find((a) => a.is_default) || addresses[0];
     this.root.innerHTML = `<h1>Xác nhận đặt hàng</h1><form class="app-panel"><div class="app-grid">${View.field("Tên người nhận", "recipient_name", profile.full_name, "text", "required")}${View.field("SĐT người nhận", "recipient_phone", profile.phone, "tel", 'pattern="[+]?[0-9]{9,15}" required')}</div><label class="app-field">Địa chỉ đã lưu<select name="saved_address"><option value="">Nhập địa chỉ mới</option>${addresses.map((a) => `<option value="${View.escape(a.id)}" ${a === first ? "selected" : ""}>${View.escape(a.label)} • ${View.escape(a.address)}</option>`).join("")}</select></label>${View.field("Địa chỉ giao hàng", "address", first?.address || "", "text", 'minlength="5" required')}<input type="hidden" name="latitude" value="${first?.latitude ?? ""}"><input type="hidden" name="longitude" value="${first?.longitude ?? ""}"><div data-location-picker></div><p class="app-muted">Chọn địa chỉ hoặc ghim trên bản đồ; thêm số nhà, tầng/phòng vào ghi chú giao hàng.</p><label class="app-field">Thanh toán<select name="payment_method"><option value="COD">Tiền mặt khi nhận (COD)</option><option value="WALLET">Ví nội bộ</option></select></label><label class="app-field">Voucher<input name="voucher_code" list="vouchers"><datalist id="vouchers">${vouchers.items.map((v) => `<option value="${View.escape(v.code)}"></option>`).join("")}</datalist></label>${View.field("Ghi chú giao hàng", "note", "", "text", 'maxlength="1000"')}<button type="button" data-quote>Xem lại tổng tiền</button><div data-summary></div><button type="submit" class="app-primary">Xác nhận đặt hàng</button></form>`;
     const form = this.root.querySelector("form");
@@ -359,6 +369,14 @@ class CustomerPortal {
     return `<p>${View.escape(o.restaurant_name)} • ${View.escape(View.label(o.internal_status))}</p><p>${View.escape(o.recipient_name)} • ${View.escape(o.recipient_phone)}</p><p>${View.escape(o.delivery_address)}</p>${o.items.map((i) => `<p>${i.quantity} × ${View.escape(i.name)} • ${View.money(i.line_total)}<br><small>${View.escape((i.selected_toppings || []).map((x) => x.option).join(", "))} ${View.escape(i.note)}</small></p>`).join("")}<hr><p>Tạm tính: ${View.money(o.subtotal)} • Phí giao: ${View.money(o.delivery_fee)} • Giảm: ${View.money(o.discount_amount)}</p><h3>Tổng: ${View.money(o.total_amount)}</h3><p>${View.escape(View.label(o.payment_method))} • ${View.escape(View.label(o.payment_status))}</p>${(o.payments || []).map((p) => `<p>${View.escape(p.transaction_ref)} • ${View.money(p.amount)} • ${View.escape(View.label(p.status))}</p>`).join("")}${o.cancel_reason ? `<p>Lý do hủy: ${View.escape(o.cancel_reason)}</p>` : ""}`;
   }
   async history() {
+    const syncUrl = () => {
+      const sp = new URLSearchParams();
+      if (this.status) sp.set("status", this.status);
+      if (this.page > 1) sp.set("page", String(this.page));
+      const next = location.pathname + (sp.toString() ? "?" + sp.toString() : "");
+      history.replaceState(null, "", next);
+    };
+    syncUrl();
     const q = new URLSearchParams({ page: this.page, page_size: 10 });
     if (this.status) q.set("status", this.status);
     const d = await App.api.get("/api/v1/customer/orders?" + q);
@@ -457,7 +475,10 @@ class CustomerPortal {
       App.api.get("/api/v1/wallet/me"),
     ]);
     this.addresses = p.addresses || [];
-    this.root.innerHTML = `<h1>Hồ sơ cá nhân</h1><form class="app-panel" data-profile><div class="app-grid">${View.field("Họ tên", "full_name", p.full_name, "text", "required")}${View.field("Email", "email", p.email, "email", "disabled")}${View.field("SĐT", "phone", p.phone, "tel", 'pattern="[+]?[0-9]{9,15}" required')}</div><input type="hidden" name="avatar_url" value="${View.escape(p.avatar_url||"")}"><div data-avatar-upload></div><h2>Sổ địa chỉ</h2><div data-addresses></div><div class="app-actions"><button type="button" data-add-address>Thêm địa chỉ</button><button type="submit" class="app-primary">Lưu hồ sơ</button></div></form><section class="app-panel"><h2>Ví nội bộ</h2><p>Số dư: ${View.money(w.balance)} • Khả dụng: ${View.money(w.available_balance)}</p><p class="app-muted">Nạp/rút sandbox khi máy chủ bật; không chuyển tiền ngân hàng.</p><form data-wallet><div class="app-field-narrow">${View.field("Số tiền", "amount", 100000, "number", 'min="1" required')}</div><div class="app-actions"><button name="kind" value="topup">Nạp sandbox</button><button name="kind" value="withdraw">Rút sandbox</button></div></form>${(w.transactions || []).map((t) => `<p>${View.date(t.created_at)} • ${View.escape(t.description)} • ${View.money(t.amount)}</p>`).join("")}</section>`;
+    this.root.innerHTML = `<h1>Hồ sơ cá nhân</h1><form class="app-panel" data-profile><div class="app-grid">${View.field("Họ tên", "full_name", p.full_name, "text", "required")}${View.field("Email", "email", p.email, "email", "disabled")}${View.field("SĐT", "phone", p.phone, "tel", "readonly disabled")}</div><p class="app-muted" style="margin:6px 0 12px;">Số điện thoại dùng để đăng nhập và xác thực. Muốn đổi SĐT? <a href="/account/security" style="color:#146345;font-weight:700;">Mở trang Bảo mật SĐT →</a></p><input type="hidden" name="avatar_url" value="${View.escape(p.avatar_url||"")}"><div data-avatar-upload></div><h2>Sổ địa chỉ</h2><div data-addresses></div><div class="app-actions"><button type="button" data-add-address>Thêm địa chỉ</button><button type="submit" class="app-primary">Lưu hồ sơ</button></div></form><section class="app-panel"><h2>Ví nội bộ</h2><p>Số dư: ${View.money(w.balance)} • Khả dụng: ${View.money(w.available_balance)}</p><p class="app-muted">Nạp/rút sandbox khi máy chủ bật; không chuyển tiền ngân hàng.</p><form data-wallet><div class="app-field-narrow">${View.field("Số tiền", "amount", 100000, "number", 'min="1" required')}</div><div class="app-actions"><button name="kind" value="topup">Nạp sandbox</button><button name="kind" value="withdraw">Rút sandbox</button></div></form>${(w.transactions || []).map((t) => `<p>${View.date(t.created_at)} • ${View.escape(t.description)} • ${View.money(t.amount)}</p>`).join("")}</section><section class="app-panel"><div class="app-row"><div><h2 style="margin:0;">Phiên đăng nhập</h2><p class="app-muted" style="margin:4px 0 0;">Đăng xuất khỏi thiết bị hiện tại hoặc chuyển sang tài khoản khác.</p></div><button type="button" class="app-danger-soft" data-profile-logout>Đăng xuất</button></div></section>`;
+    this.root.querySelector("[data-profile-logout]")?.addEventListener("click", () => {
+      window.LaBepAuth?.logout();
+    });
     const profileForm=this.root.querySelector('[data-profile]');
     const avatar=new App.ImageUploader(this.root.querySelector('[data-avatar-upload]'),profileForm.elements.avatar_url,'avatar');
     const wrap = this.root.querySelector("[data-addresses]");
@@ -513,7 +534,7 @@ class CustomerPortal {
         const v = View.values(form);
         await App.api.put("/api/v1/customer/profile", {
           full_name: v.full_name,
-          phone: v.phone,
+          phone: p.phone,
           addresses: this.addresses,
           avatar_url:v.avatar_url||null,
         });
@@ -545,13 +566,17 @@ document.addEventListener("DOMContentLoaded", () => {
       const c = document.getElementById("cartCount");
       if (c) c.textContent = q.items.reduce((s, i) => s + i.quantity, 0);
       if (modal) {
+        const restHead = q.restaurant_name && q.items.length
+          ? `<p class="app-muted" style="margin:0 0 10px;font-size:12px;">Quán: <strong>${View.escape(q.restaurant_name)}</strong></p>`
+          : "";
         document.getElementById("cartItems").innerHTML =
-          q.items
+          restHead +
+          (q.items
             .map(
               (i) =>
-                `<p>${i.quantity} × ${View.escape(i.name)} • ${View.money(i.line_total)}</p>`,
+                `<div class="cart-drawer-item">${App.ui.foodImage(i.image_url, i.name, "cart-drawer-thumb")}<div><p style="margin:0;font-weight:600;">${i.quantity} × ${View.escape(i.name)}</p>${i.restaurant_name || q.restaurant_name ? `<small class="app-muted">${View.escape(i.restaurant_name || q.restaurant_name)}</small><br>` : ""}<small>${View.money(i.line_total)}</small></div></div>`,
             )
-            .join("") || "<p>Giỏ đang trống.</p>";
+            .join("") || "<p>Giỏ đang trống.</p>");
         document.getElementById("cartTotal").textContent = View.money(
           q.subtotal,
         );
@@ -562,7 +587,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   document.getElementById("cartOpen")?.addEventListener("click", async () => {
     if (!App.api.token) {
-      document.getElementById("modal_login")?.showModal();
+      window.location.href = "/login";
       return;
     }
     await refresh();

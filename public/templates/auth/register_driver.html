@@ -1,0 +1,129 @@
+{% extends "layouts/base.html" %}
+{% block title %}Đăng ký Đối tác Tài xế — Lá Bếp{% endblock %}
+{% block body_class %}page-auth{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ asset_url('css/auth-onboarding.css') }}" />
+{% endblock %}
+{% block body %}
+<div class="auth-split">
+  <aside class="auth-aside">
+    <a class="logo" href="/">
+      <svg class="brand-leaf" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M20 4C11.5 4 5.5 9.2 5.5 16.5c0 1.4.3 2.5.3 2.5s1.1.3 2.5.3C15.6 19.3 20 13.3 20 4Z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+        <path d="M5 20c3.2-3.5 7.1-6.8 11.5-9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <span>lá<span>bếp</span><span class="brand-dot">.</span></span>
+    </a>
+    <div class="auth-aside-copy">
+      <h1>Trở thành đối tác Tài xế giao món Lá Bếp</h1>
+      <p>Chủ động bật/tắt nhận cuốc theo khung giờ rảnh, cước giao và tiền thưởng hiển thị minh bạch trên từng đơn.</p>
+      <ul class="auth-perks">
+        <li>Bước 1: Nhập thông tin cá nhân, phương tiện và xác thực SĐT qua OTP.</li>
+        <li>Bước 2: Tải lên ảnh CCCD hai mặt và Giấy phép lái xe (.jpg, .png, .pdf).</li>
+        <li>Quản trị viên xét duyệt hồ sơ trực tuyến trước khi bạn bắt đầu nhận chuyến.</li>
+      </ul>
+    </div>
+    <div class="auth-role-links">
+      <span>Đăng ký vai trò:</span>
+      <a class="auth-role-pill" href="/register/customer">Khách hàng</a>
+      <a class="auth-role-pill is-active" href="/register/driver">Tài xế</a>
+      <a class="auth-role-pill" href="/register/restaurant">Nhà hàng</a>
+    </div>
+  </aside>
+
+  <main class="auth-workspace">
+    <section class="auth-card" data-auth-page="register-driver">
+      <div class="auth-card-head">
+        <h2>Đăng ký Tài xế</h2>
+        <p>Hoàn tất thông tin phương tiện và tải giấy tờ KYC để mở khóa nhận cuốc.</p>
+      </div>
+
+      <div class="auth-steps">
+        <div class="auth-step-item is-active" data-step-badge="1"><span class="auth-step-num">1</span>Thông tin & OTP</div>
+        <div class="auth-step-item" data-step-badge="2"><span class="auth-step-num">2</span>Hồ sơ giấy tờ KYC</div>
+      </div>
+
+      <div id="pageAuthAlert" class="auth-alert hidden" role="alert"></div>
+
+      <form id="regDriverForm">
+        <div class="auth-form-grid">
+          <div class="auth-field is-full">
+            <label for="drvName">Họ và tên</label>
+            <input id="drvName" name="full_name" type="text" placeholder="Trần Minh Khang" required />
+          </div>
+          <div class="auth-field">
+            <label for="drvPhone">Số điện thoại</label>
+            <input id="drvPhone" name="phone_number" type="tel" placeholder="0912345678" pattern="^[\+0-9\s().-]{9,22}$" required />
+          </div>
+          <div class="auth-field">
+            <label for="drvEmail">Email (tùy chọn)</label>
+            <input id="drvEmail" name="email" type="email" placeholder="taixe@example.com" />
+          </div>
+          <div class="auth-field">
+            <label for="drvVehicle">Loại xe</label>
+            <select id="drvVehicle" name="vehicle_type">
+              <option value="MOTORBIKE">Xe máy</option>
+              <option value="ELECTRIC_SCOOTER">Xe máy điện</option>
+              <option value="BICYCLE">Xe đạp</option>
+              <option value="CAR">Ô tô</option>
+            </select>
+          </div>
+          <div class="auth-field">
+            <label for="drvPlate">Biển số xe</label>
+            <input id="drvPlate" name="license_plate" type="text" placeholder="59P2-345.67" minlength="4" required />
+          </div>
+          <div class="auth-field">
+            <label for="drvPass">Mật khẩu</label>
+            <input id="drvPass" name="password" type="password" minlength="8" placeholder="Tối thiểu 8 ký tự" required />
+          </div>
+          <div class="auth-field">
+            <label for="drvConfirm">Xác nhận mật khẩu</label>
+            <input id="drvConfirm" name="confirm_password" type="password" minlength="8" placeholder="Nhập lại mật khẩu" required />
+          </div>
+        </div>
+        <div style="margin-top: 16px;">
+          <button type="submit" class="auth-submit-btn">Tiếp tục & gửi mã OTP</button>
+        </div>
+      </form>
+
+      <div id="drvOtpStep" class="hidden" style="margin-top: 14px;">
+        <p style="font-size:13.5px;margin:0 0 6px;">Nhập mã OTP 6 chữ số đã gửi tới số <b id="drvOtpPhone"></b>.</p>
+        <div class="otp-inputs" data-otp-group="driver">
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 1" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 2" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 3" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 4" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 5" />
+          <input class="otp-digit" inputmode="numeric" maxlength="1" aria-label="Số 6" />
+        </div>
+        <div class="app-actions">
+          <button type="button" id="drvVerifyBtn" class="auth-submit-btn" style="flex:1;">Xác thực OTP để sang Bước 2</button>
+          <button type="button" id="drvResendBtn" class="auth-secondary-btn">Gửi lại</button>
+        </div>
+      </div>
+
+      <div id="drvKycStep" class="hidden">
+        <p style="font-size:13.5px;color:#526458;margin:0 0 8px;">Tải lên đầy đủ 3 giấy tờ bắt buộc (JPEG, PNG hoặc PDF, tối đa 5 MB mỗi tệp):</p>
+        <div id="drvKycSlots" class="kyc-upload-list"></div>
+        <button type="button" id="drvKycSubmitBtn" class="auth-submit-btn">Gửi hồ sơ chờ xét duyệt</button>
+      </div>
+
+      <div id="drvDoneStep" class="hidden">
+        <div class="auth-alert auth-alert--pending">
+          <b>Hồ sơ đã được tiếp nhận</b>
+          <p style="margin:6px 0 0;">Tài khoản tài xế của bạn đang ở trạng thái <b>Chờ duyệt</b>. Sau khi quản trị viên xác nhận giấy tờ, bạn có thể đăng nhập bằng số điện thoại để bắt đầu nhận cuốc.</p>
+        </div>
+        <a href="/login" class="auth-submit-btn" style="display:block;text-align:center;text-decoration:none;">Về trang đăng nhập</a>
+      </div>
+
+      <div class="auth-foot-links">
+        <span>Đã có tài khoản? <a href="/login">Đăng nhập</a></span>
+        <a href="/">Về trang chủ</a>
+      </div>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset_url('js/auth-onboarding.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" fill="none">
+  <rect width="400" height="260" rx="16" fill="#F4F6F3"/>
+  <g transform="translate(52,32)">
+    <rect width="296" height="196" rx="22" fill="#BFC2C6"/>
+    <path d="M22 0H274C286.15 0 296 9.85 296 22V44H0V22C0 9.85 9.85 0 22 0Z" fill="#8C8992"/>
+    <path d="M188 0H274C286.15 0 296 9.85 296 22V174C296 186.15 286.15 196 274 196H132L188 0Z" fill="#A9ACB1" fill-opacity="0.32"/>
+    <rect x="26" y="64" width="96" height="110" rx="12" fill="#F2F1F3"/>
+    <g>
+      <path d="M44 174V157C44 146 53 139 65 139H83C95 139 104 146 104 157V174H44Z" fill="#63514F"/>
+      <polygon points="65,139 74,154 83,139" fill="#F5F5F7"/>
+      <polygon points="71,148 77,148 79,174 69,174" fill="#C94A5A"/>
+      <rect x="67" y="131" width="14" height="13" rx="6" fill="#EBB488"/>
+      <circle cx="54" cy="113" r="6" fill="#E5A778"/>
+      <circle cx="94" cy="113" r="6" fill="#E5A778"/>
+      <rect x="55" y="92" width="38" height="44" rx="18" fill="#F2BE94"/>
+      <path d="M53 108C52 93 61 82 75 82C86 82 95 88 96 101C96 106 94 109 92 109C89 101 81 97 71 97C63 97 58 102 55 109Z" fill="#6E5A58"/>
+    </g>
+    <rect x="142" y="72" width="124" height="22" rx="11" fill="#8C8992"/>
+    <rect x="142" y="114" width="98" height="12" rx="6" fill="#8C8992"/>
+    <rect x="142" y="136" width="98" height="12" rx="6" fill="#8C8992"/>
+    <rect x="142" y="158" width="66" height="12" rx="6" fill="#8C8992"/>
+  </g>
+</svg>
