@@ -534,7 +534,6 @@ class CustomerPortal {
         const v = View.values(form);
         await App.api.put("/api/v1/customer/profile", {
           full_name: v.full_name,
-          phone: p.phone,
           addresses: this.addresses,
           avatar_url:v.avatar_url||null,
         });

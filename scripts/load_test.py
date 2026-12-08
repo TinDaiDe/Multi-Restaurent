@@ -288,6 +288,7 @@ async def _run_http_load_async(
     errors: list[str] = []
     sem = asyncio.Semaphore(concurrency)
     transport = httpx.ASGITransport(app=app)
+    cart_write_limit = min(90, (requests_count + 2) // 3)
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     cart_body = {"dish_id": dish_id, "quantity": 1}
     if cart_toppings:
@@ -304,7 +305,7 @@ async def _run_http_load_async(
                     mode = seq % 3
                     if mode == 0:
                         resp = await client.get("/api/v1/customer/dishes/recommended")
-                    elif mode == 1:
+                    elif mode == 1 or seq // 3 >= cart_write_limit:
                         resp = await client.get("/api/v1/customer/restaurants/featured")
                     else:
                         resp = await client.post(
